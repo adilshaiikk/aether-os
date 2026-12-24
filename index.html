@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AETHER // 2035 AI Command Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Animated Particle Background -->
+  <canvas id="particle-canvas"></canvas>
+
+  <!-- Subtle Ambient Grid Overlay -->
+  <div class="ambient-grid"></div>
+
+  <!-- Main Shell -->
+  <div class="aether-shell">
+    <!-- Top Status Bar -->
+    <header class="topbar glass-panel">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <span class="brand-name">AETHER</span>
+          <span class="brand-version mono">OS v9.4.2</span>
+        </div>
+        <div class="sys-status mono">
+          <span class="status-pill online">NEURAL CORE: ONLINE</span>
+          <span class="status-pill">LATENCY: 0.4ms</span>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <button id="cmd-trigger" class="cmd-trigger mono" type="button" aria-label="Open Command Palette">
+          <span class="cmd-icon">⌘</span>
+          <span>Search commands, nodes, or ask AETHER...</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <div id="sys-clock" class="sys-clock mono">00:00:00 UTC</div>
+        <div class="ai-orb-wrapper" title="AETHER Neural Assistant">
+          <div id="ai-orb" class="ai-orb" role="button" tabindex="0" aria-label="Toggle AI Assistant">
+            <div class="orb-core"></div>
+            <div class="orb-ring ring-1"></div>
+            <div class="orb-ring ring-2"></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Workspace Grid -->
+    <main class="workspace-grid">
+      <!-- Widget 1: Neural Telemetry -->
+      <section class="widget-card glass-panel" data-widget="telemetry" draggable="true">
+        <div class="widget-header">
+          <div class="widget-title">
+            <span class="accent-bar cyan"></span>
+            <h2>NEURAL TELEMETRY</h2>
+          </div>
+          <div class="widget-actions">
+            <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
+          </div>
+        </div>
+        <div class="widget-body">
+          <div class="metric-row">
+            <div class="metric-item">
+              <span class="metric-label mono">SYNAPTIC LOAD</span>
+              <span class="metric-value cyan mono" id="metric-load">42.8%</span>
+              <div class="progress-track"><div class="progress-fill cyan" style="width: 42.8%"></div></div>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label mono">QUANTUM COHERENCE</span>
+              <span class="metric-value violet mono" id="metric-coherence">99.4%</span>
+              <div class="progress-track"><div class="progress-fill violet" style="width: 99.4%"></div></div>
+            </div>
+          </div>
+          <div class="metric-grid mono">
+            <div class="mini-stat">
+              <span class="mini-label">ACTIVE NODES</span>
+              <span class="mini-val">1,024</span>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-label">THROUGHPUT</span>
+              <span class="mini-val">84.2 TB/s</span>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-label">TEMP</span>
+              <span class="mini-val">12.4 mK</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Widget 2: Real-Time Activity Feed -->
+      <section class="widget-card glass-panel" data-widget="activity" draggable="true">
+        <div class="widget-header">
+          <div class="widget-title">
+            <span class="accent-bar violet"></span>
+            <h2>LIVE ACTIVITY FEED</h2>
+          </div>
+          <div class="widget-actions">
+            <span class="live-badge mono">● LIVE</span>
+            <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
+          </div>
+        </div>
+        <div class="widget-body">
+          <ul id="activity-feed" class="activity-feed mono">
+            <!-- Populated dynamically by app.js -->
+          </ul>
+        </div>
+      </section>
+
+      <!-- Widget 3: Interactive Terminal -->
+      <section class="widget-card glass-panel span-2" data-widget="terminal" draggable="true">
+        <div class="widget-header">
+          <div class="widget-title">
+            <span class="accent-bar cyan"></span>
+            <h2>AETHER // TERMINAL</h2>
+          </div>
+          <div class="widget-actions">
+            <span class="mono terminal-hint">type 'help' for commands</span>
+            <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
+          </div>
+        </div>
+        <div class="widget-body terminal-body">
+          <div id="terminal-output" class="terminal-output mono"></div>
+          <div class="terminal-input-row mono">
+            <span class="prompt">aether@core:~$</span>
+            <input id="terminal-input" type="text" autocomplete="off" spellcheck="false" placeholder="Enter command..." aria-label="Terminal Input">
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Command Palette Modal -->
+  <div id="cmd-palette" class="cmd-palette hidden" role="dialog" aria-modal="true" aria-label="Command Palette">
+    <div class="cmd-backdrop"></div>
+    <div class="cmd-dialog glass-panel">
+      <div class="cmd-input-wrap">
+        <span class="cmd-prefix mono">&gt;_</span>
+        <input id="cmd-input" type="text" autocomplete="off" spellcheck="false" placeholder="Type a command or search AETHER..." aria-label="Command Palette Input">
+        <kbd class="mono">ESC</kbd>
+      </div>
+      <ul id="cmd-results" class="cmd-results mono">
+        <!-- Populated by app.js -->
+      </ul>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
