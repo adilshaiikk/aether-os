@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0] - 2026-12-24
+
+### Added
+- Theme accent switcher in the topbar supporting Cyan, Violet, and Emerald palettes with `localStorage` persistence.
+- `localStorage` persistence for dashboard widget drag-and-drop ordering and expanded/collapsed states.
+- Quick-help overlay modal (`?` shortcut and topbar `?` button) listing keyboard shortcuts, workspace controls, and theme commands.
+
 ## [1.0.0] - 2026-12-24
 
 ### Added

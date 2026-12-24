@@ -11,8 +11,9 @@
   // ============================================================================
   const state = {
     orbMode: 'idle', // 'idle' | 'listening' | 'thinking' | 'speaking'
-    themeAccent: 'cyan', // 'cyan' | 'violet'
+    themeAccent: 'cyan', // 'cyan' | 'violet' | 'emerald'
     cmdOpen: false,
+    helpOpen: false,
     cmdSelectedIndex: 0,
     terminalHistory: [],
     terminalHistoryIndex: -1,
@@ -67,8 +68,12 @@
     function animate() {
       ctx.clearRect(0, 0, width, height);
 
-      const primaryRgb = state.themeAccent === 'violet' ? '139, 92, 246' : '0, 240, 255';
-      const secondaryRgb = state.themeAccent === 'violet' ? '0, 240, 255' : '139, 92, 246';
+      const themeRgbMap = {
+        cyan: { primary: '0, 240, 255', secondary: '139, 92, 246' },
+        violet: { primary: '139, 92, 246', secondary: '0, 240, 255' },
+        emerald: { primary: '16, 185, 129', secondary: '0, 240, 255' },
+      };
+      const { primary: primaryRgb, secondary: secondaryRgb } = themeRgbMap[state.themeAccent] || themeRgbMap.cyan;
 
       for (let i = 0; i < state.particles.length; i++) {
         const p = state.particles[i];
@@ -234,20 +239,60 @@
   }
 
   // ============================================================================
-  // 6. Theme Toggle
+  // 6. Theme Accent Switcher (Cyan / Violet / Emerald)
   // ============================================================================
-  function toggleTheme(forceTheme) {
-    const next = forceTheme || (state.themeAccent === 'cyan' ? 'violet' : 'cyan');
-    state.themeAccent = next;
-    document.documentElement.dataset.theme = next;
-    if (next === 'violet') {
-      document.documentElement.style.setProperty('--accent-primary', '#8b5cf6');
-      document.documentElement.style.setProperty('--accent-secondary', '#00f0ff');
-    } else {
-      document.documentElement.style.setProperty('--accent-primary', '#00f0ff');
-      document.documentElement.style.setProperty('--accent-secondary', '#8b5cf6');
+  const THEME_ORDER = ['cyan', 'violet', 'emerald'];
+  const THEME_STORAGE_KEY = 'aether.themeAccent';
+
+  function applyTheme(nextTheme, silent = false) {
+    const theme = THEME_ORDER.includes(nextTheme) ? nextTheme : 'cyan';
+    state.themeAccent = theme;
+    document.documentElement.dataset.theme = theme;
+
+    const paletteMap = {
+      cyan: { primary: '#00f0ff', secondary: '#8b5cf6' },
+      violet: { primary: '#8b5cf6', secondary: '#00f0ff' },
+      emerald: { primary: '#10b981', secondary: '#00f0ff' },
+    };
+    const colors = paletteMap[theme];
+    document.documentElement.style.setProperty('--accent-primary', colors.primary);
+    document.documentElement.style.setProperty('--accent-secondary', colors.secondary);
+
+    document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.themeBtn === theme);
+    });
+
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch (_) {}
+
+    if (!silent) {
+      pushActivity(`Accent theme switched to ${theme.toUpperCase()}`, 'info');
     }
-    pushActivity(`Accent theme switched to ${next.toUpperCase()}`, 'info');
+  }
+
+  function toggleTheme(forceTheme) {
+    if (forceTheme) {
+      applyTheme(forceTheme);
+      return;
+    }
+    const idx = THEME_ORDER.indexOf(state.themeAccent);
+    const next = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+    applyTheme(next);
+  }
+
+  function initThemeSwitcher() {
+    let saved = 'cyan';
+    try {
+      saved = localStorage.getItem(THEME_STORAGE_KEY) || 'cyan';
+    } catch (_) {}
+    applyTheme(saved, true);
+
+    document.querySelectorAll('[data-theme-btn]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyTheme(btn.dataset.themeBtn);
+      });
+    });
   }
 
   // ============================================================================
@@ -257,7 +302,8 @@
     { id: 'orb-cycle', label: 'Cycle AI Orb State', shortcut: 'O', action: () => document.getElementById('ai-orb')?.click() },
     { id: 'orb-listen', label: 'AI Orb: Listening Mode', shortcut: '', action: () => setOrbState('listening') },
     { id: 'orb-think', label: 'AI Orb: Thinking Mode', shortcut: '', action: () => setOrbState('thinking') },
-    { id: 'theme-toggle', label: 'Toggle Accent Theme (Cyan / Violet)', shortcut: 'T', action: () => toggleTheme() },
+    { id: 'theme-toggle', label: 'Cycle Accent Theme (Cyan / Violet / Emerald)', shortcut: 'T', action: () => toggleTheme() },
+    { id: 'help-open', label: 'Show Quick Help & Shortcuts', shortcut: '?', action: () => openHelpOverlay() },
     { id: 'term-focus', label: 'Focus Terminal Input', shortcut: '`', action: () => document.getElementById('terminal-input')?.focus() },
     { id: 'term-clear', label: 'Clear Terminal Output', shortcut: '', action: () => clearTerminal() },
     { id: 'widgets-collapse', label: 'Collapse All Expanded Widgets', shortcut: 'Esc', action: () => collapseAllWidgets() },
@@ -362,13 +408,58 @@
   // ============================================================================
   // 8. Expandable Widgets & Draggable Dashboard Cards (.widget-card)
   // ============================================================================
+  const WIDGET_ORDER_KEY = 'aether.widgetOrder';
+  const WIDGET_EXPANDED_KEY = 'aether.widgetExpanded';
+
+  function saveWidgetState() {
+    const grid = document.querySelector('.workspace-grid');
+    if (!grid) return;
+    const order = [];
+    const expanded = [];
+    grid.querySelectorAll('.widget-card').forEach((card) => {
+      const id = card.dataset.widget;
+      if (!id) return;
+      order.push(id);
+      if (card.classList.contains('expanded')) {
+        expanded.push(id);
+      }
+    });
+    try {
+      localStorage.setItem(WIDGET_ORDER_KEY, JSON.stringify(order));
+      localStorage.setItem(WIDGET_EXPANDED_KEY, JSON.stringify(expanded));
+    } catch (_) {}
+  }
+
+  function restoreWidgetState() {
+    const grid = document.querySelector('.workspace-grid');
+    if (!grid) return;
+    try {
+      const savedOrder = JSON.parse(localStorage.getItem(WIDGET_ORDER_KEY) || 'null');
+      if (Array.isArray(savedOrder)) {
+        savedOrder.forEach((id) => {
+          const card = grid.querySelector(`.widget-card[data-widget="${id}"]`);
+          if (card) grid.appendChild(card);
+        });
+      }
+      const savedExpanded = JSON.parse(localStorage.getItem(WIDGET_EXPANDED_KEY) || 'null');
+      if (Array.isArray(savedExpanded)) {
+        savedExpanded.forEach((id) => {
+          const card = grid.querySelector(`.widget-card[data-widget="${id}"]`);
+          if (card) card.classList.add('expanded');
+        });
+      }
+    } catch (_) {}
+  }
+
   function collapseAllWidgets() {
     document.querySelectorAll('.widget-card.expanded').forEach((card) => {
       card.classList.remove('expanded');
     });
+    saveWidgetState();
   }
 
   function initWidgets() {
+    restoreWidgetState();
     const cards = document.querySelectorAll('.widget-card');
     if (!cards.length) return;
 
@@ -376,11 +467,12 @@
 
     cards.forEach((card) => {
       // Expand/collapse button
-      const expandBtn = card.querySelector('.widget-expand, [data-action="expand"]');
+      const expandBtn = card.querySelector('.expand-btn, .widget-expand, [data-action="expand"]');
       if (expandBtn) {
         expandBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           card.classList.toggle('expanded');
+          saveWidgetState();
         });
       }
 
@@ -426,6 +518,7 @@
           } else {
             parent.insertBefore(draggedCard, card);
           }
+          saveWidgetState();
           pushActivity('Dashboard layout updated', 'info');
         }
       });
@@ -531,6 +624,25 @@
   // ============================================================================
   // 10. Keyboard Shortcuts & Smooth View Transitions
   // ============================================================================
+  function openHelpOverlay() {
+    const overlay = document.getElementById('help-overlay');
+    if (!overlay) return;
+    state.helpOpen = true;
+    overlay.classList.remove('hidden');
+  }
+
+  function closeHelpOverlay() {
+    const overlay = document.getElementById('help-overlay');
+    if (!overlay) return;
+    state.helpOpen = false;
+    overlay.classList.add('hidden');
+  }
+
+  function toggleHelpOverlay() {
+    if (state.helpOpen) closeHelpOverlay();
+    else openHelpOverlay();
+  }
+
   function initShortcutsAndViews() {
     // View navigation buttons (if present)
     document.querySelectorAll('[data-view]').forEach((btn) => {
@@ -548,17 +660,33 @@
       });
     });
 
+    document.getElementById('help-trigger')?.addEventListener('click', toggleHelpOverlay);
+    document.getElementById('help-close')?.addEventListener('click', closeHelpOverlay);
+    document.getElementById('help-backdrop')?.addEventListener('click', closeHelpOverlay);
+
     document.addEventListener('keydown', (e) => {
       // Ctrl+K or Cmd+K -> Command Palette
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        if (state.helpOpen) closeHelpOverlay();
         if (state.cmdOpen) closeCmdPalette();
         else openCmdPalette();
         return;
       }
 
+      // ? -> Quick Help Overlay (ignore when typing in inputs)
+      const tag = document.activeElement?.tagName;
+      if (e.key === '?' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        e.preventDefault();
+        if (state.cmdOpen) closeCmdPalette();
+        toggleHelpOverlay();
+        return;
+      }
+
       if (e.key === 'Escape') {
-        if (state.cmdOpen) {
+        if (state.helpOpen) {
+          closeHelpOverlay();
+        } else if (state.cmdOpen) {
           closeCmdPalette();
         } else {
           collapseAllWidgets();
@@ -580,6 +708,7 @@
   }
 
   function init() {
+    initThemeSwitcher();
     initParticles();
     initClock();
     initActivityFeed();

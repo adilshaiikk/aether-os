@@ -41,6 +41,12 @@
       </div>
 
       <div class="topbar-right">
+        <div class="theme-switcher" role="group" aria-label="Theme Accent Switcher">
+          <button class="theme-dot active" type="button" data-theme-btn="cyan" title="Cyan Accent" aria-label="Cyan Theme"></button>
+          <button class="theme-dot" type="button" data-theme-btn="violet" title="Violet Accent" aria-label="Violet Theme"></button>
+          <button class="theme-dot" type="button" data-theme-btn="emerald" title="Emerald Accent" aria-label="Emerald Theme"></button>
+        </div>
+        <button id="help-trigger" class="help-trigger mono" type="button" title="Quick Help (?)" aria-label="Open Quick Help">?</button>
         <div id="sys-clock" class="sys-clock mono">00:00:00 UTC</div>
         <div class="ai-orb-wrapper" title="AETHER Neural Assistant">
           <div id="ai-orb" class="ai-orb" role="button" tabindex="0" aria-label="Toggle AI Assistant">
@@ -149,6 +155,36 @@
       <ul id="cmd-results" class="cmd-results mono">
         <!-- Populated by app.js -->
       </ul>
+    </div>
+  </div>
+
+  <!-- Quick Help Overlay Modal (?) -->
+  <div id="help-overlay" class="cmd-palette help-overlay hidden" role="dialog" aria-modal="true" aria-label="Quick Help &amp; Shortcuts">
+    <div class="cmd-backdrop" id="help-backdrop"></div>
+    <div class="cmd-dialog glass-panel help-dialog">
+      <div class="help-header">
+        <div class="widget-title">
+          <span class="accent-bar cyan"></span>
+          <h2 class="mono">AETHER // QUICK HELP</h2>
+        </div>
+        <button id="help-close" class="widget-btn" type="button" aria-label="Close Quick Help">✕</button>
+      </div>
+      <div class="help-body mono">
+        <div class="help-section">
+          <h3>KEYBOARD SHORTCUTS</h3>
+          <div class="help-row"><span>Command Palette</span><kbd>Ctrl+K</kbd></div>
+          <div class="help-row"><span>Quick Help Overlay</span><kbd>?</kbd></div>
+          <div class="help-row"><span>Close Modal / Collapse Widgets</span><kbd>Esc</kbd></div>
+          <div class="help-row"><span>Terminal Command History</span><kbd>↑ / ↓</kbd></div>
+        </div>
+        <div class="help-section">
+          <h3>WORKSPACE &amp; THEMES</h3>
+          <div class="help-row"><span>Reorder Widgets</span><span>Drag &amp; Drop</span></div>
+          <div class="help-row"><span>Expand / Collapse Widget</span><span>⤢ Button</span></div>
+          <div class="help-row"><span>Accent Themes</span><span>Cyan · Violet · Emerald</span></div>
+          <div class="help-row"><span>Terminal Theme Command</span><span>theme emerald</span></div>
+        </div>
+      </div>
     </div>
   </div>
 
