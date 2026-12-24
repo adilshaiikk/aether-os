@@ -2,40 +2,229 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 
+const require = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, '..');
+const app = require(path.join(root, 'app.js'));
 
-test('core files exist', () => {
-  assert.ok(fs.existsSync(path.join(root, 'index.html')), 'index.html should exist');
+function makeMemoryStorage(initial = {}) {
+  const map = new Map(Object.entries(initial));
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, String(v)),
+    removeItem: (k) => map.delete(k),
+  };
+}
+
+test('core files exist and HTML has no duplicate IDs', () => {
+  const htmlPath = path.join(root, 'index.html');
+  assert.ok(fs.existsSync(htmlPath), 'index.html should exist');
   assert.ok(fs.existsSync(path.join(root, 'app.js')), 'app.js should exist');
   assert.ok(fs.existsSync(path.join(root, 'styles.css')), 'styles.css should exist');
+
+  const html = fs.readFileSync(htmlPath, 'utf8');
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+  const duplicates = ids.filter((id, idx) => ids.indexOf(id) !== idx);
+  assert.deepEqual(duplicates, [], `Unexpected duplicate IDs: ${duplicates.join(', ')}`);
 });
 
-test('app.js defines project status terminal command', () => {
-  const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  assert.match(src, /case 'project':/);
-  assert.match(src, /https:\/\/api\.github\.com\/users\/adilshaiikk\/repos\?per_page=6/);
-  assert.match(src, /stargazers_count/);
-  assert.match(src, /updated_at/);
-});
-
-test('honest status model: index.html labels simulated telemetry as [DEMO]', () => {
+test('version metadata is unified across package.json, index.html, and app.js', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  assert.match(html, /\[DEMO\] NEURAL CORE: SIMULATED/);
-  assert.match(html, /\[DEMO\] LATENCY: 0\.4ms/);
-  assert.match(html, /\[DEMO\] SIMULATED/);
+  assert.equal(app.APP_VERSION, pkg.version);
+  assert.match(html, new RegExp(`OS v${pkg.version.replace(/\./g, '\\.')}`));
+});
+
+test('P0 honest status model: AI Orb Not Configured, [SIMULATED DEMO] isolated, dead [data-view] removed', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+
+  assert.match(html, /Not Configured \(No Backend\)/);
+  assert.match(html, /\[SIMULATED DEMO\]: OFF/);
+  assert.match(html, /id="confirm-modal"/);
+  assert.match(html, /RENDER MONITOR \/\/ PROMPTBENCH LITE/);
   assert.doesNotMatch(html, /● LIVE/);
+  assert.doesNotMatch(src, /querySelectorAll\(['"]\[data-view\]['"]\)/);
 });
 
-test('honest status model: app.js distinguishes [DEMO] status from [LIVE] GitHub project status', () => {
-  const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  assert.match(src, /\[DEMO\] Simulated Telemetry \(source: local-sim, at:/);
-  assert.match(src, /\[LIVE\] GitHub API \(source: api\.github\.com\/users\/adilshaiikk\/repos, at:/);
+test('formatUtcTime and formatUtcClock format strictly in UTC', () => {
+  const fixedDate = new Date('2026-12-24T23:45:12.000Z');
+  assert.equal(app.formatUtcTime(fixedDate), '23:45:12');
+  const clockText = app.formatUtcClock(fixedDate);
+  assert.match(clockText, /DEC 24, 2026 \/\/ 23:45:12 UTC/);
 });
 
-test('app.js defines portfolio terminal command with rate-limit handling', () => {
-  const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  assert.match(src, /case 'portfolio':/);
-  assert.match(src, /x-ratelimit-remaining/);
-  assert.match(src, /rate limit exceeded/);
+test('restoreWidgetState is immune to CSS selector injection', () => {
+  const createCard = (widgetId) => ({
+    dataset: { widget: widgetId },
+    classList: {
+      classes: new Set(),
+      add(c) { this.classes.add(c); },
+      contains(c) { return this.classes.has(c); },
+    },
+  });
+
+  const cardA = createCard('portfolio');
+  const cardB = createCard('tasks');
+  const appended = [];
+
+  const mockGrid = {
+    querySelectorAll: (selector) => {
+      assert.equal(selector, '.widget-card');
+      return [cardA, cardB];
+    },
+    querySelector: () => {
+      throw new Error('querySelector must not be called with untrusted widget IDs');
+    },
+    appendChild: (node) => appended.push(node.dataset.widget),
+  };
+
+  const maliciousStorage = makeMemoryStorage({
+    [app.STORAGE_KEYS.widgetOrder]: JSON.stringify(['tasks', 'portfolio"], .evil, [data-widget="', 'portfolio']),
+    [app.STORAGE_KEYS.widgetExpanded]: JSON.stringify(['portfolio', 'bad"] > *']),
+  });
+
+  const result = app.restoreWidgetState(mockGrid, maliciousStorage);
+  assert.deepEqual(result.restoredOrder, ['tasks', 'portfolio']);
+  assert.deepEqual(result.restoredExpanded, ['portfolio']);
+  assert.deepEqual(appended, ['tasks', 'portfolio']);
+  assert.equal(cardA.classList.contains('expanded'), true);
+  assert.equal(cardB.classList.contains('expanded'), false);
+});
+
+test('GitHub portfolio client fetches all 6 repos, uses ETag/memory cache, handles timeouts and rate limits', async () => {
+  let callCount = 0;
+  const mockRepos = app.PORTFOLIO_REPOS.map((name, idx) => ({
+    name,
+    html_url: `https://github.com/adilshaiikk/${name}`,
+    description: `${name} desc`,
+    language: 'JavaScript',
+    stargazers_count: idx + 1,
+    forks_count: 1,
+    open_issues_count: 0,
+    updated_at: '2026-12-20T00:00:00Z',
+  }));
+
+  let now = 1000;
+  const client = app.createGithubClient({
+    nowFn: () => now,
+    cacheTtlMs: 5000,
+    fetchImpl: async (url, opts) => {
+      callCount++;
+      assert.match(url, /api\.github\.com\/users\/adilshaiikk\/repos/);
+      if (callCount === 1) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['etag', '"etag-1"'], ['x-ratelimit-remaining', '59']]),
+          json: async () => mockRepos,
+        };
+      }
+      assert.equal(opts.headers['If-None-Match'], '"etag-1"');
+      return {
+        ok: false,
+        status: 304,
+        headers: new Map([['etag', '"etag-1"']]),
+      };
+    },
+  });
+
+  const liveRes = await client.fetchPortfolio();
+  assert.equal(liveRes.source, 'live');
+  assert.equal(liveRes.data.length, 6);
+  assert.deepEqual(liveRes.data.map((r) => r.name), app.PORTFOLIO_REPOS);
+
+  // Within TTL -> memory cache
+  const memRes = await client.fetchPortfolio();
+  assert.equal(memRes.source, 'memory-cache');
+  assert.equal(callCount, 1);
+
+  // Past TTL -> ETag 304 cache hit
+  now = 10000;
+  const etagRes = await client.fetchPortfolio();
+  assert.equal(etagRes.source, 'etag-304');
+  assert.equal(callCount, 2);
+
+  // Rate limit handling
+  const rateLimitedClient = app.createGithubClient({
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      headers: new Map([
+        ['x-ratelimit-remaining', '0'],
+        ['x-ratelimit-reset', '1798113600'],
+      ]),
+    }),
+  });
+  await assert.rejects(() => rateLimitedClient.fetchPortfolio({ forceRefresh: true }), /rate limit exceeded/);
+
+  // Timeout via AbortController
+  const slowClient = app.createGithubClient({
+    timeoutMs: 25,
+    fetchImpl: (_url, opts) =>
+      new Promise((_resolve, reject) => {
+        opts.signal.addEventListener('abort', () => {
+          const e = new Error('Aborted');
+          e.name = 'AbortError';
+          reject(e);
+        });
+      }),
+  });
+  await assert.rejects(() => slowClient.fetchPortfolio({ forceRefresh: true }), /timed out/);
+});
+
+test('Project Task CRUD persists to localStorage and records every write in Audit Log', () => {
+  const storage = makeMemoryStorage();
+
+  const task = app.createTask({ title: 'Verify PromptBench Lite endpoint', repo: 'promptbench-lite', priority: 'high' }, storage);
+  assert.equal(task.status, 'todo');
+  assert.equal(app.loadTasks(storage).length, 1);
+
+  const updated = app.updateTask(task.id, { status: 'done' }, storage);
+  assert.equal(updated.status, 'done');
+
+  const cleared = app.clearCompletedTasks(storage);
+  assert.equal(cleared, 1);
+  assert.equal(app.loadTasks(storage).length, 0);
+
+  const task2 = app.createTask({ title: 'Add ETag caching', repo: 'aether-os', priority: 'medium' }, storage);
+  assert.equal(app.deleteTask(task2.id, storage), true);
+  assert.equal(app.loadTasks(storage).length, 0);
+
+  const audit = app.loadAuditLog(storage);
+  assert.equal(audit.length, 5);
+  assert.deepEqual(
+    audit.map((a) => a.action),
+    ['TASK_DELETE', 'TASK_CREATE', 'TASK_CLEAR_DONE', 'TASK_UPDATE', 'TASK_CREATE']
+  );
+});
+
+test('Render Monitor is strictly scoped to PromptBench Lite and requires live HTTP 200', async () => {
+  const unconfigured = await app.checkPromptBenchLiteHealth('');
+  assert.equal(unconfigured.configured, false);
+  assert.equal(unconfigured.healthy, false);
+  assert.equal(unconfigured.statusText, 'Not configured');
+
+  const unhealthy503 = await app.checkPromptBenchLiteHealth('https://promptbench-lite.onrender.com/health', {
+    fetchImpl: async () => ({ status: 503, ok: false }),
+  });
+  assert.equal(unhealthy503.configured, true);
+  assert.equal(unhealthy503.healthy, false);
+  assert.match(unhealthy503.statusText, /UNHEALTHY \(HTTP 503\)/);
+
+  const healthy200 = await app.checkPromptBenchLiteHealth('https://promptbench-lite.onrender.com/health', {
+    fetchImpl: async () => ({ status: 200, ok: true }),
+  });
+  assert.equal(healthy200.configured, true);
+  assert.equal(healthy200.healthy, true);
+  assert.equal(healthy200.statusText, 'HEALTHY (HTTP 200)');
+
+  const networkFail = await app.checkPromptBenchLiteHealth('https://promptbench-lite.onrender.com/health', {
+    fetchImpl: async () => {
+      throw new Error('Failed to fetch');
+    },
+  });
+  assert.equal(networkFail.healthy, false);
+  assert.match(networkFail.statusText, /UNREACHABLE/);
 });

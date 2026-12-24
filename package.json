@@ -1,9 +1,10 @@
 {
   "name": "aether-os",
-  "version": "1.3.0",
-  "description": "A zero-dependency, 60fps futuristic AI operating system interface with glassmorphism, interactive command palette, AI orb, and terminal.",
+  "version": "1.4.0",
+  "description": "A zero-dependency futuristic AI command center with GitHub portfolio monitoring, PromptBench Lite Render health check, localStorage task CRUD, audit log, and interactive terminal.",
   "license": "MIT",
   "scripts": {
-    "start": "python -m http.server 8090"
+    "start": "python -m http.server 8090",
+    "test": "node --test tests/smoke.test.mjs"
   }
 }

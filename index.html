@@ -24,18 +24,20 @@
         <div class="brand">
           <span class="brand-dot"></span>
           <span class="brand-name">AETHER</span>
-          <span class="brand-version mono">OS v9.4.2</span>
+          <span id="app-version" class="brand-version mono">OS v1.4.0</span>
         </div>
         <div class="sys-status mono">
-          <span class="status-pill online" title="Simulated local telemetry">[DEMO] NEURAL CORE: SIMULATED</span>
-          <span class="status-pill" title="Simulated local telemetry">[DEMO] LATENCY: 0.4ms</span>
+          <button id="sim-demo-toggle" class="status-pill sim-toggle" type="button" aria-pressed="false" title="Toggle simulated telemetry and ambient feed">
+            [SIMULATED DEMO]: OFF
+          </button>
+          <span id="core-status-pill" class="status-pill" title="Telemetry status">TELEMETRY: IDLE</span>
         </div>
       </div>
 
       <div class="topbar-center">
         <button id="cmd-trigger" class="cmd-trigger mono" type="button" aria-label="Open Command Palette">
           <span class="cmd-icon">⌘</span>
-          <span>Search commands, nodes, or ask AETHER...</span>
+          <span>Search commands, repos, or tasks...</span>
           <kbd>Ctrl+K</kbd>
         </button>
       </div>
@@ -48,69 +50,134 @@
         </div>
         <button id="help-trigger" class="help-trigger mono" type="button" title="Quick Help (?)" aria-label="Open Quick Help">?</button>
         <div id="sys-clock" class="sys-clock mono">00:00:00 UTC</div>
-        <div class="ai-orb-wrapper" title="AETHER Neural Assistant">
-          <div id="ai-orb" class="ai-orb" role="button" tabindex="0" aria-label="Toggle AI Assistant">
+        <div class="ai-orb-wrapper" title="AI Orb — Not Configured (No Backend)">
+          <div id="ai-orb" class="ai-orb" role="button" tabindex="0" aria-label="AI Orb: Not Configured (No Backend)">
             <div class="orb-core"></div>
             <div class="orb-ring ring-1"></div>
             <div class="orb-ring ring-2"></div>
           </div>
+          <span id="orb-status" class="orb-status mono">Not Configured (No Backend)</span>
         </div>
       </div>
     </header>
 
     <!-- Workspace Grid -->
     <main class="workspace-grid">
-      <!-- Widget 1: Neural Telemetry -->
-      <section class="widget-card glass-panel" data-widget="telemetry" draggable="true">
+      <!-- Widget 1: Portfolio Overview (6 adilshaiikk repos) -->
+      <section class="widget-card glass-panel span-2" data-widget="portfolio" draggable="true">
         <div class="widget-header">
           <div class="widget-title">
             <span class="accent-bar cyan"></span>
-            <h2>NEURAL TELEMETRY</h2>
+            <h2>GITHUB PORTFOLIO OVERVIEW (adilshaiikk)</h2>
           </div>
           <div class="widget-actions">
-            <span class="demo-badge mono" title="Simulated local telemetry">[DEMO] SIMULATED · local</span>
+            <span id="portfolio-status" class="status-tag mono">NOT FETCHED</span>
+            <button id="portfolio-refresh-btn" class="widget-btn-text mono" type="button" title="Fetch live repository data">↻ Refresh</button>
             <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
           </div>
         </div>
         <div class="widget-body">
-          <div class="metric-row">
-            <div class="metric-item">
-              <span class="metric-label mono">SYNAPTIC LOAD</span>
-              <span class="metric-value cyan mono" id="metric-load">42.8%</span>
-              <div class="progress-track"><div class="progress-fill cyan" style="width: 42.8%"></div></div>
-            </div>
-            <div class="metric-item">
-              <span class="metric-label mono">QUANTUM COHERENCE</span>
-              <span class="metric-value violet mono" id="metric-coherence">99.4%</span>
-              <div class="progress-track"><div class="progress-fill violet" style="width: 99.4%"></div></div>
-            </div>
+          <div id="portfolio-summary" class="portfolio-summary mono">
+            <span>Repos: 0 / 6</span>
+            <span>Total Stars: —</span>
+            <span>Source: api.github.com</span>
           </div>
-          <div class="metric-grid mono">
-            <div class="mini-stat">
-              <span class="mini-label">ACTIVE NODES</span>
-              <span class="mini-val">1,024</span>
-            </div>
-            <div class="mini-stat">
-              <span class="mini-label">THROUGHPUT</span>
-              <span class="mini-val">84.2 TB/s</span>
-            </div>
-            <div class="mini-stat">
-              <span class="mini-label">TEMP</span>
-              <span class="mini-val">12.4 mK</span>
-            </div>
+          <div id="portfolio-grid" class="portfolio-grid">
+            <div class="empty-state mono">Click "Refresh" or run <code>portfolio</code> in terminal to fetch live GitHub metadata.</div>
           </div>
         </div>
       </section>
 
-      <!-- Widget 2: Real-Time Activity Feed -->
+      <!-- Widget 2: Render Monitor (Strictly PromptBench Lite) -->
+      <section class="widget-card glass-panel" data-widget="render-monitor" draggable="true">
+        <div class="widget-header">
+          <div class="widget-title">
+            <span class="accent-bar violet"></span>
+            <h2>RENDER MONITOR // PROMPTBENCH LITE</h2>
+          </div>
+          <div class="widget-actions">
+            <span id="render-status-badge" class="status-tag mono">Not configured</span>
+            <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
+          </div>
+        </div>
+        <div class="widget-body render-monitor-body">
+          <p class="widget-note mono">
+            Scoped strictly to PromptBench Lite. Status is only reported healthy after a live HTTP 200 response.
+          </p>
+          <form id="render-config-form" class="inline-form">
+            <input
+              id="render-url-input"
+              class="text-input mono"
+              type="url"
+              placeholder="https://promptbench-lite.onrender.com/health"
+              aria-label="PromptBench Lite Render URL"
+            />
+            <button id="render-save-btn" class="btn-primary mono" type="submit">Save &amp; Check</button>
+            <button id="render-clear-btn" class="btn-danger-ghost mono" type="button">Clear</button>
+          </form>
+          <div id="render-details" class="render-details mono">
+            <div class="detail-row"><span>Service</span><span>PromptBench Lite</span></div>
+            <div class="detail-row"><span>Endpoint</span><span id="render-endpoint-val">Not configured</span></div>
+            <div class="detail-row"><span>Health</span><span id="render-health-val">Not configured</span></div>
+            <div class="detail-row"><span>Last Checked</span><span id="render-checked-val">—</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Widget 3: Project Task Management (localStorage CRUD) -->
+      <section class="widget-card glass-panel" data-widget="tasks" draggable="true">
+        <div class="widget-header">
+          <div class="widget-title">
+            <span class="accent-bar cyan"></span>
+            <h2>PROJECT TASKS</h2>
+          </div>
+          <div class="widget-actions">
+            <span id="tasks-count" class="status-tag mono">0 tasks</span>
+            <button id="tasks-clear-done-btn" class="widget-btn-text mono" type="button">Clear Done</button>
+            <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
+          </div>
+        </div>
+        <div class="widget-body">
+          <form id="task-form" class="task-form">
+            <input id="task-title-input" class="text-input mono" type="text" placeholder="New task title..." required aria-label="Task title" />
+            <select id="task-repo-select" class="select-input mono" aria-label="Repository">
+              <option value="promptbench-lite">promptbench-lite</option>
+              <option value="prompt-bench">prompt-bench</option>
+              <option value="aether-os">aether-os</option>
+              <option value="neural-viz">neural-viz</option>
+              <option value="signal-rf">signal-rf</option>
+              <option value="babel-translate">babel-translate</option>
+              <option value="general">general</option>
+            </select>
+            <select id="task-priority-select" class="select-input mono" aria-label="Priority">
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+              <option value="low">low</option>
+            </select>
+            <button class="btn-primary mono" type="submit">Add</button>
+          </form>
+          <div class="task-filters mono">
+            <button class="filter-pill active" type="button" data-task-filter="all">All</button>
+            <button class="filter-pill" type="button" data-task-filter="todo">Todo</button>
+            <button class="filter-pill" type="button" data-task-filter="in-progress">In Progress</button>
+            <button class="filter-pill" type="button" data-task-filter="done">Done</button>
+          </div>
+          <ul id="task-list" class="task-list mono">
+            <li class="empty-state">No tasks yet. Add one above.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Widget 4: Real GitHub & Audit Activity Timeline -->
       <section class="widget-card glass-panel" data-widget="activity" draggable="true">
         <div class="widget-header">
           <div class="widget-title">
             <span class="accent-bar violet"></span>
-            <h2>ACTIVITY FEED</h2>
+            <h2>ACTIVITY &amp; AUDIT TIMELINE</h2>
           </div>
           <div class="widget-actions">
-            <span class="demo-badge mono" title="Simulated local activity feed">[DEMO] SIMULATED</span>
+            <button id="timeline-refresh-btn" class="widget-btn-text mono" type="button" title="Fetch GitHub public events">↻ Events</button>
+            <button id="audit-clear-btn" class="widget-btn-text mono" type="button" title="Clear local audit log">Clear Audit</button>
             <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
           </div>
         </div>
@@ -121,7 +188,52 @@
         </div>
       </section>
 
-      <!-- Widget 3: Interactive Terminal -->
+      <!-- Widget 5: Neural Telemetry (Isolated behind [SIMULATED DEMO] toggle) -->
+      <section class="widget-card glass-panel" data-widget="telemetry" draggable="true">
+        <div class="widget-header">
+          <div class="widget-title">
+            <span class="accent-bar cyan"></span>
+            <h2>NEURAL TELEMETRY</h2>
+          </div>
+          <div class="widget-actions">
+            <span id="telemetry-demo-badge" class="demo-badge mono">[SIMULATED DEMO]: OFF</span>
+            <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
+          </div>
+        </div>
+        <div class="widget-body">
+          <div id="telemetry-notice" class="widget-note mono">
+            Simulated telemetry is disabled. Enable <strong>[SIMULATED DEMO]</strong> in the top bar to preview local demo metrics.
+          </div>
+          <div class="metric-row">
+            <div class="metric-item">
+              <span class="metric-label mono">SYNAPTIC LOAD</span>
+              <span class="metric-value cyan mono" id="metric-load">—</span>
+              <div class="progress-track"><div id="metric-load-bar" class="progress-fill cyan" style="width: 0%"></div></div>
+            </div>
+            <div class="metric-item">
+              <span class="metric-label mono">QUANTUM COHERENCE</span>
+              <span class="metric-value violet mono" id="metric-coherence">—</span>
+              <div class="progress-track"><div id="metric-coherence-bar" class="progress-fill violet" style="width: 0%"></div></div>
+            </div>
+          </div>
+          <div class="metric-grid mono">
+            <div class="mini-stat">
+              <span class="mini-label">ACTIVE NODES</span>
+              <span id="metric-nodes" class="mini-val">—</span>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-label">THROUGHPUT</span>
+              <span id="metric-throughput" class="mini-val">—</span>
+            </div>
+            <div class="mini-stat">
+              <span class="mini-label">TEMP</span>
+              <span id="metric-temp" class="mini-val">—</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Widget 6: Interactive Terminal -->
       <section class="widget-card glass-panel span-2" data-widget="terminal" draggable="true">
         <div class="widget-header">
           <div class="widget-title">
@@ -129,6 +241,7 @@
             <h2>AETHER // TERMINAL</h2>
           </div>
           <div class="widget-actions">
+            <button id="layout-reset-btn" class="widget-btn-text mono" type="button" title="Reset widget layout">Reset Layout</button>
             <span class="mono terminal-hint">type 'help' for commands</span>
             <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
           </div>
@@ -179,11 +292,32 @@
           <div class="help-row"><span>Terminal Command History</span><kbd>↑ / ↓</kbd></div>
         </div>
         <div class="help-section">
-          <h3>WORKSPACE &amp; THEMES</h3>
-          <div class="help-row"><span>Reorder Widgets</span><span>Drag &amp; Drop</span></div>
-          <div class="help-row"><span>Expand / Collapse Widget</span><span>⤢ Button</span></div>
-          <div class="help-row"><span>Accent Themes</span><span>Cyan · Violet · Emerald</span></div>
-          <div class="help-row"><span>Terminal Theme Command</span><span>theme emerald</span></div>
+          <h3>WORKSPACE &amp; TOOLS</h3>
+          <div class="help-row"><span>Portfolio</span><span>6 GitHub Repos + Events</span></div>
+          <div class="help-row"><span>Render Monitor</span><span>PromptBench Lite HTTP 200</span></div>
+          <div class="help-row"><span>Tasks &amp; Audit</span><span>localStorage CRUD + Log</span></div>
+          <div class="help-row"><span>Simulated Demo</span><span>Opt-in Toggle Only</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal for Destructive Actions -->
+  <div id="confirm-modal" class="cmd-palette hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <div class="cmd-backdrop" id="confirm-backdrop"></div>
+    <div class="cmd-dialog glass-panel confirm-dialog">
+      <div class="help-header">
+        <div class="widget-title">
+          <span class="accent-bar violet"></span>
+          <h2 id="confirm-title" class="mono">CONFIRM ACTION</h2>
+        </div>
+        <button id="confirm-close" class="widget-btn" type="button" aria-label="Cancel">✕</button>
+      </div>
+      <div class="confirm-body mono">
+        <p id="confirm-message">Are you sure you want to proceed?</p>
+        <div class="confirm-actions">
+          <button id="confirm-cancel" class="widget-btn-text mono" type="button">Cancel</button>
+          <button id="confirm-accept" class="btn-danger mono" type="button">Confirm</button>
         </div>
       </div>
     </div>
