@@ -76,13 +76,10 @@ function buildRepoCardHtml(repo) {
 function formatUtcTime(dateInput = new Date()) {
   const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
   if (Number.isNaN(date.getTime())) return '--:--:--';
-  return date.toLocaleTimeString('en-US', {
-    timeZone: 'UTC',
-    hour12: false,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
+  const hh = String(date.getUTCHours()).padStart(2, '0');
+  const mm = String(date.getUTCMinutes()).padStart(2, '0');
+  const ss = String(date.getUTCSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
 }
 
 function formatUtcClock(dateInput = new Date()) {

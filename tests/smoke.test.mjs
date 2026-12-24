@@ -57,6 +57,9 @@ test('formatUtcTime and formatUtcClock format strictly in UTC', () => {
   const midnight = new Date('2026-12-24T00:05:09.000Z');
   assert.equal(app.formatUtcTime(midnight), '00:05:09');
   assert.match(app.formatUtcClock(midnight), /DEC 24, 2026 \/\/ 00:05:09 UTC/);
+  const exactMidnight = new Date('2026-12-24T00:00:00.000Z');
+  assert.equal(app.formatUtcTime(exactMidnight), '00:00:00');
+  assert.match(app.formatUtcClock(exactMidnight), /DEC 24, 2026 \/\/ 00:00:00 UTC/);
   assert.equal(app.formatUtcTime('not-a-date'), '--:--:--');
 });
 
