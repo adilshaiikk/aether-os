@@ -34,6 +34,7 @@ function escapeHtml(str) {
 
 function formatUtcTime(dateInput = new Date()) {
   const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return '--:--:--';
   return date.toLocaleTimeString('en-US', {
     timeZone: 'UTC',
     hour12: false,
@@ -45,6 +46,7 @@ function formatUtcTime(dateInput = new Date()) {
 
 function formatUtcClock(dateInput = new Date()) {
   const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return 'INVALID DATE // --:--:-- UTC';
   const dateStr = date.toLocaleDateString('en-US', {
     timeZone: 'UTC',
     year: 'numeric',
@@ -272,7 +274,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 10000, fetchImpl 
 
 function checkGithubRateLimit(res) {
   const remaining = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-ratelimit-remaining') : null;
-  if (res.status === 403 || res.status === 429 || remaining === '0') {
+  if (res.status === 429 || (!res.ok && (res.status === 403 || remaining === '0'))) {
     const resetHeader = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-ratelimit-reset') : null;
     const resetAt = resetHeader ? new Date(Number(resetHeader) * 1000).toISOString() : 'later';
     throw new Error(`GitHub API rate limit exceeded (resets at ${resetAt})`);
@@ -537,6 +539,7 @@ if (typeof document !== 'undefined') {
       terminalHistoryIndex: -1,
       taskFilter: 'all',
       githubEvents: [],
+      transientFeed: [],
       particles: [],
       mouse: { x: null, y: null, radius: 140 },
     };
@@ -657,28 +660,18 @@ if (typeof document !== 'undefined') {
 
     // --- 3. Activity & Audit Timeline ---
     function pushActivity(message, level = 'info', timestamp = new Date()) {
-      const feed = document.getElementById('activity-feed');
-      if (!feed) return;
-
-      const time = formatUtcTime(timestamp);
-      const item = document.createElement('li');
-      item.className = `activity-item activity-${level}`;
-
-      const msgSpan = document.createElement('span');
-      msgSpan.className = 'activity-msg';
-      msgSpan.textContent = message;
-
-      const timeSpan = document.createElement('span');
-      timeSpan.className = 'activity-time';
-      timeSpan.textContent = `${time} UTC`;
-
-      item.appendChild(msgSpan);
-      item.appendChild(timeSpan);
-      feed.prepend(item);
-
-      while (feed.children.length > 35) {
-        feed.removeChild(feed.lastChild);
+      const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
+      const iso = Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+      state.transientFeed.unshift({
+        ts: Date.parse(iso) || Date.now(),
+        timestamp: iso,
+        level,
+        text: String(message || ''),
+      });
+      if (state.transientFeed.length > 20) {
+        state.transientFeed.length = 20;
       }
+      renderActivityTimeline();
     }
 
     function renderActivityTimeline() {
@@ -700,7 +693,7 @@ if (typeof document !== 'undefined') {
         text: `[GITHUB] ${ev.summary}`,
       }));
 
-      const combined = [...auditItems, ...ghItems]
+      const combined = [...auditItems, ...ghItems, ...state.transientFeed]
         .sort((a, b) => b.ts - a.ts)
         .slice(0, 30);
 
@@ -772,6 +765,7 @@ if (typeof document !== 'undefined') {
       }
 
       if (!state.simulatedDemo) {
+        state.transientFeed = state.transientFeed.filter((item) => !item.text.startsWith('[SIMULATED DEMO]'));
         if (notice) notice.innerHTML = 'Simulated telemetry is disabled. Enable <strong>[SIMULATED DEMO]</strong> in the top bar to preview local demo metrics.';
         if (loadEl) loadEl.textContent = '—';
         if (loadBar) loadBar.style.width = '0%';
@@ -780,6 +774,7 @@ if (typeof document !== 'undefined') {
         if (nodesEl) nodesEl.textContent = '—';
         if (tpEl) tpEl.textContent = '—';
         if (tempEl) tempEl.textContent = '—';
+        renderActivityTimeline();
         return;
       }
 
@@ -857,10 +852,18 @@ if (typeof document !== 'undefined') {
       if (statusLabel) statusLabel.textContent = 'Not Configured (No Backend)';
       orb.dataset.state = 'idle';
 
-      orb.addEventListener('click', () => {
+      const cycleOrb = () => {
         const cycle = ['idle', 'listening', 'thinking', 'speaking'];
         const next = cycle[(cycle.indexOf(state.orbMode) + 1) % cycle.length];
         setOrbState(next);
+      };
+
+      orb.addEventListener('click', cycleOrb);
+      orb.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          cycleOrb();
+        }
       });
     }
 
@@ -1580,6 +1583,12 @@ if (typeof document !== 'undefined') {
           if (mode === 'on') setSimulatedDemo(true);
           else if (mode === 'off') setSimulatedDemo(false);
           else setSimulatedDemo(!state.simulatedDemo);
+          appendAuditLog({
+            action: 'SIM_DEMO_TOGGLE',
+            target: 'telemetry',
+            detail: `[SIMULATED DEMO] switched ${state.simulatedDemo ? 'ON' : 'OFF'} (terminal)`,
+          });
+          renderActivityTimeline();
           appendTerminalLine(`[SIMULATED DEMO] is now ${state.simulatedDemo ? 'ON' : 'OFF'}.`);
           break;
         }

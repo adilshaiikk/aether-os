@@ -53,6 +53,11 @@ test('formatUtcTime and formatUtcClock format strictly in UTC', () => {
   assert.equal(app.formatUtcTime(fixedDate), '23:45:12');
   const clockText = app.formatUtcClock(fixedDate);
   assert.match(clockText, /DEC 24, 2026 \/\/ 23:45:12 UTC/);
+
+  const midnight = new Date('2026-12-24T00:05:09.000Z');
+  assert.equal(app.formatUtcTime(midnight), '00:05:09');
+  assert.match(app.formatUtcClock(midnight), /DEC 24, 2026 \/\/ 00:05:09 UTC/);
+  assert.equal(app.formatUtcTime('not-a-date'), '--:--:--');
 });
 
 test('restoreWidgetState is immune to CSS selector injection', () => {
@@ -146,7 +151,20 @@ test('GitHub portfolio client fetches all 6 repos, uses ETag/memory cache, handl
   assert.equal(etagRes.source, 'etag-304');
   assert.equal(callCount, 2);
 
-  // Rate limit handling
+  // HTTP 200 with x-ratelimit-remaining: 0 must still succeed (last allowed quota)
+  const lastQuotaClient = app.createGithubClient({
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: new Map([['x-ratelimit-remaining', '0']]),
+      json: async () => mockRepos,
+    }),
+  });
+  const lastQuotaRes = await lastQuotaClient.fetchPortfolio({ forceRefresh: true });
+  assert.equal(lastQuotaRes.source, 'live');
+  assert.equal(lastQuotaRes.data.length, 6);
+
+  // Rate limit handling (403 / 429)
   const rateLimitedClient = app.createGithubClient({
     fetchImpl: async () => ({
       ok: false,
