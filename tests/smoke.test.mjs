@@ -349,6 +349,50 @@ test('repo.html_url validates https?:// scheme and fallback single-repo fetch ch
     },
   });
   await assert.rejects(() => fallbackRateLimitedClient.fetchPortfolio({ forceRefresh: true }), /rate limit exceeded/);
+
+  // Fallback single-repo fetch must recover non-0th repos without clobbering initially loaded repos
+  const fallbackRecoveryClient = app.createGithubClient({
+    fetchImpl: async (url) => {
+      if (url.includes('/users/')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['x-ratelimit-remaining', '10']]),
+          json: async () => [
+            {
+              name: 'promptbench-lite',
+              html_url: 'https://github.com/adilshaiikk/promptbench-lite',
+              stargazers_count: 42,
+              language: 'JavaScript',
+            },
+          ],
+        };
+      }
+      const repoName = decodeURIComponent(url.split('/').pop());
+      if (repoName === 'babel-translate') {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['x-ratelimit-remaining', '9']]),
+          json: async () => ({
+            name: 'babel-translate',
+            html_url: 'javascript:alert(1)',
+            stargazers_count: 17,
+            language: 'JavaScript',
+          }),
+        };
+      }
+      return { ok: false, status: 404, headers: new Map() };
+    },
+  });
+  const recoveredRes = await fallbackRecoveryClient.fetchPortfolio({ forceRefresh: true });
+  const pbl = recoveredRes.data.find((r) => r.name === 'promptbench-lite');
+  const babel = recoveredRes.data.find((r) => r.name === 'babel-translate');
+  assert.equal(pbl.missing, false);
+  assert.equal(pbl.stargazers_count, 42);
+  assert.equal(babel.missing, false);
+  assert.equal(babel.stargazers_count, 17);
+  assert.equal(babel.html_url, 'https://github.com/adilshaiikk/babel-translate');
 });
 
 test('hidden modals set visibility: hidden in CSS and aria-hidden="true" in HTML', () => {

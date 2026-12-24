@@ -480,7 +480,7 @@ function createGithubClient({
             checkGithubRateLimit(res);
             if (!res.ok) return item;
             const json = await res.json();
-            return normalizePortfolioRepos([json])[0];
+            return normalizePortfolioRepos([json]).find((r) => r.name.toLowerCase() === item.name.toLowerCase()) || item;
           } catch (err) {
             if (err && err.isRateLimit) throw err;
             return item;
