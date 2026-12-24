@@ -559,7 +559,7 @@
 
     switch (cmd) {
       case 'help':
-        appendTerminalLine('Available commands: help, status, clear, orb [state], theme [cyan|violet|emerald], time');
+        appendTerminalLine('Available commands: help, status, clear, orb [state], theme [cyan|violet|emerald], time, project status');
         break;
       case 'status':
         appendTerminalLine(`KERNEL: AETHER v4.2 | ORB: ${state.orbMode.toUpperCase()} | THEME: ${state.themeAccent.toUpperCase()} | NODES: 128 ONLINE`);
@@ -590,6 +590,32 @@
       case 'time':
         appendTerminalLine(`SYSTEM TIME: ${new Date().toISOString()}`);
         break;
+      case 'project': {
+        if (args[0] === 'status') {
+          appendTerminalLine('Fetching GitHub repositories for adilshaiikk...');
+          fetch('https://api.github.com/users/adilshaiikk/repos?per_page=6')
+            .then((res) => {
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              return res.json();
+            })
+            .then((repos) => {
+              if (!Array.isArray(repos) || repos.length === 0) {
+                appendTerminalLine('No repositories found.');
+                return;
+              }
+              repos.forEach((repo) => {
+                const updated = repo.updated_at ? new Date(repo.updated_at).toISOString().split('T')[0] : 'unknown';
+                appendTerminalLine(`${repo.name} | ★ ${repo.stargazers_count ?? 0} | Updated: ${updated}`);
+              });
+            })
+            .catch((err) => {
+              appendTerminalLine(`Failed to fetch project status: ${err.message}`, 'error');
+            });
+        } else {
+          appendTerminalLine('Usage: project status');
+        }
+        break;
+      }
       default:
         appendTerminalLine(`Command not found: ${cmd}. Type "help" for available commands.`, 'error');
     }
