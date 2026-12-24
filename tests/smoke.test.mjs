@@ -246,3 +246,117 @@ test('Render Monitor is strictly scoped to PromptBench Lite and requires live HT
   assert.equal(networkFail.healthy, false);
   assert.match(networkFail.statusText, /UNREACHABLE/);
 });
+
+test('resetWidgetLayout removes persisted layout keys without re-persisting and restores default DOM order', () => {
+  const createCard = (widgetId, expanded = false) => ({
+    dataset: { widget: widgetId },
+    classList: {
+      classes: new Set(expanded ? ['expanded'] : []),
+      remove(c) { this.classes.delete(c); },
+      contains(c) { return this.classes.has(c); },
+    },
+  });
+
+  // Start in scrambled order with an expanded card
+  const scrambledOrder = ['terminal', 'telemetry', 'tasks', 'portfolio', 'activity', 'render-monitor'];
+  const cards = scrambledOrder.map((id) => createCard(id, id === 'tasks'));
+  const domOrder = [...cards];
+
+  const mockGrid = {
+    querySelectorAll: (selector) => {
+      assert.equal(selector, '.widget-card');
+      return [...domOrder];
+    },
+    appendChild: (node) => {
+      const idx = domOrder.indexOf(node);
+      if (idx !== -1) domOrder.splice(idx, 1);
+      domOrder.push(node);
+    },
+  };
+
+  const storage = makeMemoryStorage({
+    [app.STORAGE_KEYS.widgetOrder]: JSON.stringify(scrambledOrder),
+    [app.STORAGE_KEYS.widgetExpanded]: JSON.stringify(['tasks']),
+    'aether.collapsedWidgets': JSON.stringify(['portfolio']),
+  });
+
+  const restored = app.resetWidgetLayout(mockGrid, storage);
+  assert.deepEqual(restored, app.DEFAULT_WIDGET_ORDER);
+  assert.deepEqual(domOrder.map((c) => c.dataset.widget), app.DEFAULT_WIDGET_ORDER);
+  assert.equal(cards.every((c) => !c.classList.contains('expanded')), true);
+  assert.equal(storage.getItem(app.STORAGE_KEYS.widgetOrder), null);
+  assert.equal(storage.getItem(app.STORAGE_KEYS.widgetExpanded), null);
+  assert.equal(storage.getItem('aether.collapsedWidgets'), null);
+});
+
+test('repo.html_url validates https?:// scheme and fallback single-repo fetch checks rate limit', async () => {
+  assert.equal(app.sanitizeHttpUrl('https://github.com/adilshaiikk/aether-os'), 'https://github.com/adilshaiikk/aether-os');
+  assert.equal(app.sanitizeHttpUrl('http://example.com/repo'), 'http://example.com/repo');
+  assert.equal(app.sanitizeHttpUrl('javascript:alert(1)'), null);
+  assert.equal(app.sanitizeHttpUrl('data:text/html,<script>alert(1)</script>'), null);
+  assert.equal(app.sanitizeHttpUrl('vbscript:msgbox(1)'), null);
+  assert.equal(app.sanitizeHttpUrl(''), null);
+
+  const normalized = app.normalizePortfolioRepos([
+    { name: 'aether-os', html_url: 'javascript:alert(1)', description: 'Test', language: 'JS' },
+  ]);
+  const aether = normalized.find((r) => r.name === 'aether-os');
+  assert.equal(aether.html_url, 'https://github.com/adilshaiikk/aether-os');
+
+  const evilCardHtml = app.buildRepoCardHtml({
+    name: 'aether-os',
+    html_url: 'javascript:alert(1)',
+    language: 'JS',
+    description: 'desc',
+    stargazers_count: 1,
+    forks_count: 0,
+    updated_at: '2026-12-20T00:00:00Z',
+  });
+  assert.doesNotMatch(evilCardHtml, /href=/i);
+  assert.doesNotMatch(evilCardHtml, /javascript:/i);
+  assert.match(evilCardHtml, /<span class="repo-name mono">aether-os<\/span>/);
+
+  const validCardHtml = app.buildRepoCardHtml({
+    name: 'aether-os',
+    html_url: 'https://github.com/adilshaiikk/aether-os',
+    language: 'JS',
+    description: 'desc',
+    stargazers_count: 1,
+    forks_count: 0,
+    updated_at: '2026-12-20T00:00:00Z',
+  });
+  assert.match(validCardHtml, /<a class="repo-name mono" href="https:\/\/github\.com\/adilshaiikk\/aether-os"/);
+
+  // Fallback single-repo fetch must also invoke checkGithubRateLimit(res)
+  const fallbackRateLimitedClient = app.createGithubClient({
+    fetchImpl: async (url) => {
+      if (url.includes('/users/')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['x-ratelimit-remaining', '5']]),
+          json: async () => [], // trigger fallback single-repo fetches
+        };
+      }
+      return {
+        ok: false,
+        status: 403,
+        headers: new Map([
+          ['x-ratelimit-remaining', '0'],
+          ['x-ratelimit-reset', '1798113600'],
+        ]),
+      };
+    },
+  });
+  await assert.rejects(() => fallbackRateLimitedClient.fetchPortfolio({ forceRefresh: true }), /rate limit exceeded/);
+});
+
+test('hidden modals set visibility: hidden in CSS and aria-hidden="true" in HTML', () => {
+  const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+
+  assert.match(css, /\.cmd-palette\.hidden[\s\S]*?\.help-overlay\.hidden[\s\S]*?\.confirm-modal\.hidden\s*\{[^}]*visibility:\s*hidden/i);
+  assert.match(html, /id="cmd-palette"[^>]*aria-hidden="true"/);
+  assert.match(html, /id="help-overlay"[^>]*aria-hidden="true"/);
+  assert.match(html, /id="confirm-modal"[^>]*aria-hidden="true"/);
+});

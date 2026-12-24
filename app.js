@@ -14,6 +14,15 @@ const PORTFOLIO_REPOS = [
   'babel-translate',
 ];
 
+const DEFAULT_WIDGET_ORDER = [
+  'portfolio',
+  'render-monitor',
+  'tasks',
+  'activity',
+  'telemetry',
+  'terminal',
+];
+
 const STORAGE_KEYS = {
   theme: 'aether.themeAccent',
   widgetOrder: 'aether.widgetOrder',
@@ -30,6 +39,38 @@ function escapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function sanitizeHttpUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!/^https?:\/\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch (_) {}
+  return null;
+}
+
+function buildRepoCardHtml(repo) {
+  const date = repo && repo.updated_at ? new Date(repo.updated_at) : null;
+  const updatedDate = date && !Number.isNaN(date.getTime()) ? date.toISOString().slice(0, 10) : 'N/A';
+  const safeHref = sanitizeHttpUrl(repo && repo.html_url);
+  const titleHtml = safeHref
+    ? `<a class="repo-name mono" href="${escapeHtml(safeHref)}" target="_blank" rel="noopener noreferrer">${escapeHtml(repo.name)}</a>`
+    : `<span class="repo-name mono">${escapeHtml(repo && repo.name ? repo.name : 'unknown')}</span>`;
+  return `
+    <div class="repo-card-top">
+      ${titleHtml}
+      <span class="status-tag mono">${escapeHtml(repo && repo.language)}</span>
+    </div>
+    <p class="repo-desc">${escapeHtml(repo && repo.description)}</p>
+    <div class="repo-meta mono">
+      <span>★ ${Number(repo && repo.stargazers_count) || 0} · ⑂ ${Number(repo && repo.forks_count) || 0}</span>
+      <span>Updated: ${escapeHtml(updatedDate)}</span>
+    </div>
+  `;
 }
 
 function formatUtcTime(dateInput = new Date()) {
@@ -133,6 +174,49 @@ function restoreWidgetState(grid, explicitStorage) {
   } catch (_) {}
 
   return { restoredOrder, restoredExpanded };
+}
+
+function resetWidgetLayout(grid, explicitStorage) {
+  const storage = getSafeStorage(explicitStorage);
+  if (storage) {
+    try {
+      storage.removeItem(STORAGE_KEYS.widgetOrder);
+      storage.removeItem(STORAGE_KEYS.widgetExpanded);
+      storage.removeItem('aether.collapsedWidgets');
+    } catch (_) {}
+  }
+
+  if (!grid) return [];
+
+  const cards = Array.from(grid.querySelectorAll('.widget-card'));
+  const cardByWidgetId = new Map();
+  const extraCards = [];
+
+  cards.forEach((card) => {
+    if (card.classList && typeof card.classList.remove === 'function') {
+      card.classList.remove('expanded');
+    }
+    const widgetId = card.dataset && typeof card.dataset.widget === 'string'
+      ? card.dataset.widget
+      : (typeof card.getAttribute === 'function' ? card.getAttribute('data-widget') : null);
+    if (widgetId && DEFAULT_WIDGET_ORDER.includes(widgetId) && !cardByWidgetId.has(widgetId)) {
+      cardByWidgetId.set(widgetId, card);
+    } else {
+      extraCards.push(card);
+    }
+  });
+
+  const restoredOrder = [];
+  DEFAULT_WIDGET_ORDER.forEach((id) => {
+    const card = cardByWidgetId.get(id);
+    if (card) {
+      grid.appendChild(card);
+      restoredOrder.push(id);
+    }
+  });
+  extraCards.forEach((card) => grid.appendChild(card));
+
+  return restoredOrder;
 }
 
 // ============================================================================
@@ -277,7 +361,9 @@ function checkGithubRateLimit(res) {
   if (res.status === 429 || (!res.ok && (res.status === 403 || remaining === '0'))) {
     const resetHeader = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-ratelimit-reset') : null;
     const resetAt = resetHeader ? new Date(Number(resetHeader) * 1000).toISOString() : 'later';
-    throw new Error(`GitHub API rate limit exceeded (resets at ${resetAt})`);
+    const err = new Error(`GitHub API rate limit exceeded (resets at ${resetAt})`);
+    err.isRateLimit = true;
+    throw err;
   }
 }
 
@@ -305,7 +391,7 @@ function normalizePortfolioRepos(rawRepos) {
     }
     return {
       name: found.name,
-      html_url: found.html_url || `https://github.com/${GITHUB_USER}/${found.name}`,
+      html_url: sanitizeHttpUrl(found.html_url) || `https://github.com/${GITHUB_USER}/${encodeURIComponent(found.name)}`,
       description: found.description || 'No description provided.',
       language: found.language || 'Unknown',
       stargazers_count: Number(found.stargazers_count ?? 0),
@@ -391,10 +477,12 @@ function createGithubClient({
           try {
             const singleUrl = `https://api.github.com/repos/${GITHUB_USER}/${encodeURIComponent(item.name)}`;
             const res = await fetchWithTimeout(singleUrl, { headers: { Accept: 'application/vnd.github+json' } }, timeoutMs, fetchImpl);
+            checkGithubRateLimit(res);
             if (!res.ok) return item;
             const json = await res.json();
             return normalizePortfolioRepos([json])[0];
-          } catch (_) {
+          } catch (err) {
+            if (err && err.isRateLimit) throw err;
             return item;
           }
         })
@@ -937,6 +1025,7 @@ if (typeof document !== 'undefined') {
       state.confirmCallback = onConfirm;
       state.confirmOpen = true;
       modal.classList.remove('hidden');
+      modal.setAttribute('aria-hidden', 'false');
     }
 
     function closeConfirmModal() {
@@ -945,6 +1034,7 @@ if (typeof document !== 'undefined') {
       state.confirmOpen = false;
       state.confirmCallback = null;
       modal.classList.add('hidden');
+      modal.setAttribute('aria-hidden', 'true');
     }
 
     function initConfirmModal() {
@@ -986,20 +1076,7 @@ if (typeof document !== 'undefined') {
       repos.forEach((repo) => {
         const card = document.createElement('article');
         card.className = 'repo-card';
-
-        const updatedDate = repo.updated_at ? new Date(repo.updated_at).toISOString().slice(0, 10) : 'N/A';
-
-        card.innerHTML = `
-          <div class="repo-card-top">
-            <a class="repo-name mono" href="${escapeHtml(repo.html_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(repo.name)}</a>
-            <span class="status-tag mono">${escapeHtml(repo.language)}</span>
-          </div>
-          <p class="repo-desc">${escapeHtml(repo.description)}</p>
-          <div class="repo-meta mono">
-            <span>★ ${repo.stargazers_count} · ⑂ ${repo.forks_count}</span>
-            <span>Updated: ${escapeHtml(updatedDate)}</span>
-          </div>
-        `;
+        card.innerHTML = buildRepoCardHtml(repo);
         grid.appendChild(card);
       });
     }
@@ -1488,15 +1565,11 @@ if (typeof document !== 'undefined') {
       document.getElementById('layout-reset-btn')?.addEventListener('click', () => {
         openConfirmModal({
           title: 'RESET WORKSPACE LAYOUT',
-          message: 'Reset widget order and expanded states to defaults and reload?',
+          message: 'Reset widget order and expanded states to defaults?',
           confirmLabel: 'Reset Layout',
           onConfirm: () => {
-            try {
-              localStorage.removeItem(STORAGE_KEYS.widgetOrder);
-              localStorage.removeItem(STORAGE_KEYS.widgetExpanded);
-            } catch (_) {}
+            resetWidgetLayout(document.querySelector('.workspace-grid'));
             appendAuditLog({ action: 'LAYOUT_RESET', target: 'workspace', detail: 'Reset dashboard layout' });
-            collapseAllWidgets();
             renderActivityTimeline();
           },
         });
@@ -1648,6 +1721,7 @@ if (typeof document !== 'undefined') {
       if (!overlay) return;
       state.helpOpen = true;
       overlay.classList.remove('hidden');
+      overlay.setAttribute('aria-hidden', 'false');
     }
 
     function closeHelpOverlay() {
@@ -1655,6 +1729,7 @@ if (typeof document !== 'undefined') {
       if (!overlay) return;
       state.helpOpen = false;
       overlay.classList.add('hidden');
+      overlay.setAttribute('aria-hidden', 'true');
     }
 
     function toggleHelpOverlay() {
@@ -1732,11 +1807,15 @@ if (typeof module !== 'undefined' && module.exports) {
     APP_VERSION,
     GITHUB_USER,
     PORTFOLIO_REPOS,
+    DEFAULT_WIDGET_ORDER,
     STORAGE_KEYS,
     escapeHtml,
+    sanitizeHttpUrl,
+    buildRepoCardHtml,
     formatUtcTime,
     formatUtcClock,
     restoreWidgetState,
+    resetWidgetLayout,
     loadAuditLog,
     appendAuditLog,
     clearAuditLogStorage,

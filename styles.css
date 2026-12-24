@@ -818,8 +818,11 @@ html, body {
   transition: opacity 0.2s ease;
 }
 
-.cmd-palette.hidden {
+.cmd-palette.hidden,
+.help-overlay.hidden,
+.confirm-modal.hidden {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
 }
 
