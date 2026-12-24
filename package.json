@@ -1,0 +1,9 @@
+{
+  "name": "aether-os",
+  "version": "1.0.0",
+  "description": "A zero-dependency, 60fps futuristic AI operating system interface with glassmorphism, interactive command palette, AI orb, and terminal.",
+  "license": "MIT",
+  "scripts": {
+    "start": "python -m http.server 8090"
+  }
+}
