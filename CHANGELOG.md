@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.2.0] - 2026-12-24
+
+### Fixed
+- Command Palette (`#cmd-palette`) now properly removes/adds the `hidden` class on open/close, opens when clicking `#cmd-trigger`, and closes when clicking `.cmd-backdrop`.
+- Terminal `theme` command now accepts `emerald` in addition to `cyan` and `violet`, and `help` output reflects all three themes.
+
 ## [1.1.0] - 2026-12-24
 
 ### Added

@@ -314,6 +314,7 @@
     if (!palette) return;
     state.cmdOpen = true;
     state.cmdSelectedIndex = 0;
+    palette.classList.remove('hidden');
     palette.classList.add('open');
     palette.setAttribute('aria-hidden', 'false');
 
@@ -332,6 +333,7 @@
     if (!palette) return;
     state.cmdOpen = false;
     palette.classList.remove('open');
+    palette.classList.add('hidden');
     palette.setAttribute('aria-hidden', 'true');
   }
 
@@ -400,8 +402,10 @@
       });
     }
 
+    document.getElementById('cmd-trigger')?.addEventListener('click', openCmdPalette);
+
     palette.addEventListener('click', (e) => {
-      if (e.target === palette) closeCmdPalette();
+      if (e.target === palette || e.target.classList.contains('cmd-backdrop')) closeCmdPalette();
     });
   }
 
@@ -555,7 +559,7 @@
 
     switch (cmd) {
       case 'help':
-        appendTerminalLine('Available commands: help, status, clear, orb [state], theme [cyan|violet], time');
+        appendTerminalLine('Available commands: help, status, clear, orb [state], theme [cyan|violet|emerald], time');
         break;
       case 'status':
         appendTerminalLine(`KERNEL: AETHER v4.2 | ORB: ${state.orbMode.toUpperCase()} | THEME: ${state.themeAccent.toUpperCase()} | NODES: 128 ONLINE`);
@@ -575,7 +579,7 @@
       }
       case 'theme': {
         const target = args[0];
-        if (target === 'cyan' || target === 'violet') {
+        if (target === 'cyan' || target === 'violet' || target === 'emerald') {
           toggleTheme(target);
         } else {
           toggleTheme();
