@@ -561,9 +561,11 @@
       case 'help':
         appendTerminalLine('Available commands: help, status, clear, orb [state], theme [cyan|violet|emerald], time, project status');
         break;
-      case 'status':
-        appendTerminalLine(`KERNEL: AETHER v4.2 | ORB: ${state.orbMode.toUpperCase()} | THEME: ${state.themeAccent.toUpperCase()} | NODES: 128 ONLINE`);
+      case 'status': {
+        const ts = new Date().toISOString();
+        appendTerminalLine(`[DEMO] Simulated Telemetry (source: local-sim, at: ${ts}) | KERNEL: AETHER v4.2 | ORB: ${state.orbMode.toUpperCase()} | THEME: ${state.themeAccent.toUpperCase()} | NODES: 128 (DEMO)`);
         break;
+      }
       case 'clear':
         clearTerminal();
         break;
@@ -599,13 +601,15 @@
               return res.json();
             })
             .then((repos) => {
+              const fetchedAt = new Date().toISOString();
+              appendTerminalLine(`[LIVE] GitHub API (source: api.github.com/users/adilshaiikk/repos, at: ${fetchedAt})`);
               if (!Array.isArray(repos) || repos.length === 0) {
-                appendTerminalLine('No repositories found.');
+                appendTerminalLine('[LIVE] No repositories found.');
                 return;
               }
               repos.forEach((repo) => {
                 const updated = repo.updated_at ? new Date(repo.updated_at).toISOString().split('T')[0] : 'unknown';
-                appendTerminalLine(`${repo.name} | ★ ${repo.stargazers_count ?? 0} | Updated: ${updated}`);
+                appendTerminalLine(`[LIVE] ${repo.name} | ★ ${repo.stargazers_count ?? 0} | Updated: ${updated}`);
               });
             })
             .catch((err) => {
