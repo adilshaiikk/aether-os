@@ -547,6 +547,37 @@
     if (output) output.innerHTML = '';
   }
 
+  function runGithubPortfolioFetch(label) {
+    appendTerminalLine('Fetching GitHub repositories for adilshaiikk...');
+    fetch('https://api.github.com/users/adilshaiikk/repos?per_page=6')
+      .then((res) => {
+        const remaining = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-ratelimit-remaining') : null;
+        if (res.status === 403 || res.status === 429 || remaining === '0') {
+          const resetHeader = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-ratelimit-reset') : null;
+          const resetAt = resetHeader ? new Date(Number(resetHeader) * 1000).toISOString() : 'later';
+          throw new Error(`GitHub API rate limit exceeded (resets at ${resetAt})`);
+        }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((repos) => {
+        const fetchedAt = new Date().toISOString();
+        appendTerminalLine(`[LIVE] GitHub API (source: api.github.com/users/adilshaiikk/repos, at: ${fetchedAt})`);
+        if (!Array.isArray(repos) || repos.length === 0) {
+          appendTerminalLine('[LIVE] No repositories found.');
+          return;
+        }
+        repos.forEach((repo) => {
+          const updated = repo.updated_at ? new Date(repo.updated_at).toISOString().split('T')[0] : 'unknown';
+          const lang = repo.language ? ` | ${repo.language}` : '';
+          appendTerminalLine(`[LIVE] ${repo.name}${lang} | ★ ${repo.stargazers_count ?? 0} | Updated: ${updated}`);
+        });
+      })
+      .catch((err) => {
+        appendTerminalLine(`Failed to fetch ${label}: ${err.message}`, 'error');
+      });
+  }
+
   function executeTerminalCommand(raw) {
     const trimmed = raw.trim();
     if (!trimmed) return;
@@ -559,7 +590,7 @@
 
     switch (cmd) {
       case 'help':
-        appendTerminalLine('Available commands: help, status, clear, orb [state], theme [cyan|violet|emerald], time, project status');
+        appendTerminalLine('Available commands: help, status, clear, orb [state], theme [cyan|violet|emerald], time, project status, portfolio');
         break;
       case 'status': {
         const ts = new Date().toISOString();
@@ -594,30 +625,14 @@
         break;
       case 'project': {
         if (args[0] === 'status') {
-          appendTerminalLine('Fetching GitHub repositories for adilshaiikk...');
-          fetch('https://api.github.com/users/adilshaiikk/repos?per_page=6')
-            .then((res) => {
-              if (!res.ok) throw new Error(`HTTP ${res.status}`);
-              return res.json();
-            })
-            .then((repos) => {
-              const fetchedAt = new Date().toISOString();
-              appendTerminalLine(`[LIVE] GitHub API (source: api.github.com/users/adilshaiikk/repos, at: ${fetchedAt})`);
-              if (!Array.isArray(repos) || repos.length === 0) {
-                appendTerminalLine('[LIVE] No repositories found.');
-                return;
-              }
-              repos.forEach((repo) => {
-                const updated = repo.updated_at ? new Date(repo.updated_at).toISOString().split('T')[0] : 'unknown';
-                appendTerminalLine(`[LIVE] ${repo.name} | ★ ${repo.stargazers_count ?? 0} | Updated: ${updated}`);
-              });
-            })
-            .catch((err) => {
-              appendTerminalLine(`Failed to fetch project status: ${err.message}`, 'error');
-            });
+          runGithubPortfolioFetch('project status');
         } else {
           appendTerminalLine('Usage: project status');
         }
+        break;
+      }
+      case 'portfolio': {
+        runGithubPortfolioFetch('portfolio');
         break;
       }
       default:

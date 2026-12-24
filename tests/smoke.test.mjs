@@ -32,3 +32,10 @@ test('honest status model: app.js distinguishes [DEMO] status from [LIVE] GitHub
   assert.match(src, /\[DEMO\] Simulated Telemetry \(source: local-sim, at:/);
   assert.match(src, /\[LIVE\] GitHub API \(source: api\.github\.com\/users\/adilshaiikk\/repos, at:/);
 });
+
+test('app.js defines portfolio terminal command with rate-limit handling', () => {
+  const src = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  assert.match(src, /case 'portfolio':/);
+  assert.match(src, /x-ratelimit-remaining/);
+  assert.match(src, /rate limit exceeded/);
+});
