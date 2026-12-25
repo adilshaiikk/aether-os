@@ -484,10 +484,10 @@ test('fetchWithTimeout aborts hanging res.json() body parsing and supports exter
       app.fetchWithTimeout(
         'https://api.github.com/users/test/repos',
         {
-          parseBody: async () => new Promise(() => {}),
+          parseBody: async () => new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 200)),
         },
         30,
-        async () => ({ ok: true, status: 200, headers: new Map(), json: async () => new Promise(() => {}) })
+        async () => ({ ok: true, status: 200, headers: new Map(), json: async () => ({}) })
       ),
     (err) => err && err.name === 'TimeoutError'
   );

@@ -369,7 +369,19 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 10000, fetchImpl 
     delete fetchOpts.parseBody;
     const res = await fetchImpl(url, fetchOpts);
     if (typeof options.parseBody === 'function') {
-      return await options.parseBody(res);
+      const abortPromise = new Promise((_, reject) => {
+        const makeAbortErr = () => {
+          const e = new Error('Aborted');
+          e.name = 'AbortError';
+          return e;
+        };
+        if (controller.signal.aborted) {
+          reject(makeAbortErr());
+        } else {
+          controller.signal.addEventListener('abort', () => reject(makeAbortErr()), { once: true });
+        }
+      });
+      return await Promise.race([options.parseBody(res), abortPromise]);
     }
     return res;
   } catch (err) {
