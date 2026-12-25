@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://api.github.com https://*.onrender.com;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AETHER // 2035 AI Command Center</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -177,6 +178,7 @@
           </div>
           <div class="widget-actions">
             <button id="timeline-refresh-btn" class="widget-btn-text mono" type="button" title="Fetch GitHub public events">↻ Events</button>
+            <button id="audit-export-btn" class="widget-btn-text mono" type="button" title="Export local audit log as JSON">Export JSON</button>
             <button id="audit-clear-btn" class="widget-btn-text mono" type="button" title="Clear local audit log">Clear Audit</button>
             <button class="widget-btn expand-btn" type="button" title="Expand">⤢</button>
           </div>

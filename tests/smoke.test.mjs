@@ -407,3 +407,124 @@ test('hidden modals set visibility: hidden in CSS and aria-hidden="true" in HTML
   assert.match(html, /id="help-overlay"[^>]*aria-hidden="true"/);
   assert.match(html, /id="confirm-modal"[^>]*aria-hidden="true"/);
 });
+
+
+test('validatePromptBenchLiteUrl blocks SSRF vectors and allows only https *.onrender.com', () => {
+  const blocked = [
+    'http://promptbench-lite.onrender.com/health',
+    'https://localhost/health',
+    'https://127.0.0.1:8080/health',
+    'https://10.0.0.1/health',
+    'https://172.16.5.4/health',
+    'https://192.168.1.10/health',
+    'https://169.254.169.254/latest/meta-data',
+    'https://user:pass@promptbench-lite.onrender.com/health',
+    'https://evil.com/health',
+    'https://onrender.com/health',
+  ];
+  for (const url of blocked) {
+    assert.equal(app.validatePromptBenchLiteUrl(url).valid, false, `Expected ${url} to be blocked`);
+  }
+  const ok = app.validatePromptBenchLiteUrl('https://promptbench-lite.onrender.com/health');
+  assert.equal(ok.valid, true);
+  assert.equal(ok.url, 'https://promptbench-lite.onrender.com/health');
+});
+
+test('malformed and overflowing dates/counts never throw RangeError or produce NaN', async () => {
+  const normalized = app.normalizePortfolioRepos([
+    {
+      name: 'aether-os',
+      stargazers_count: NaN,
+      forks_count: Infinity,
+      open_issues_count: -5,
+      updated_at: 'not-a-valid-date',
+    },
+  ]);
+  const aether = normalized.find((r) => r.name === 'aether-os');
+  assert.equal(aether.stargazers_count, 0);
+  assert.equal(aether.forks_count, 0);
+  assert.equal(aether.open_issues_count, 0);
+  assert.equal(aether.updated_at, null);
+
+  const client = app.createGithubClient({
+    fetchImpl: async () => ({
+      ok: false,
+      status: 403,
+      headers: new Map([
+        ['x-ratelimit-remaining', '0'],
+        ['x-ratelimit-reset', '999999999999999999'],
+      ]),
+    }),
+  });
+  await assert.rejects(() => client.fetchPortfolio(), /rate limit exceeded \(resets at later\)/);
+});
+
+test('storage recovery filters corrupted entries and writeJsonStorage handles QuotaExceededError', () => {
+  const fakeStorage = {
+    getItem: () => JSON.stringify([null, 'bad', 42, { id: 't1', title: 'Valid' }]),
+    setItem: () => {
+      const err = new Error('QuotaExceededError');
+      err.name = 'QuotaExceededError';
+      throw err;
+    },
+  };
+  const tasks = app.loadTasks(fakeStorage);
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].id, 't1');
+
+  const audit = app.loadAuditLog(fakeStorage);
+  assert.equal(audit.length, 1);
+
+  assert.equal(app.writeJsonStorage('k', { a: 1 }, fakeStorage), false);
+});
+
+test('fetchWithTimeout aborts hanging res.json() body parsing and supports external signal', async () => {
+  await assert.rejects(
+    () =>
+      app.fetchWithTimeout(
+        'https://api.github.com/users/test/repos',
+        {
+          parseBody: async () => new Promise(() => {}),
+        },
+        30,
+        async () => ({ ok: true, status: 200, headers: new Map(), json: async () => new Promise(() => {}) })
+      ),
+    (err) => err && err.name === 'TimeoutError'
+  );
+
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    () =>
+      app.fetchWithTimeout(
+        'https://api.github.com/users/test/repos',
+        { signal: controller.signal },
+        5000,
+        async (_url, opts) => {
+          if (opts.signal.aborted) {
+            const e = new Error('Aborted');
+            e.name = 'AbortError';
+            throw e;
+          }
+          return { ok: true, status: 200 };
+        }
+      ),
+    (err) => err && err.name === 'AbortError'
+  );
+});
+
+test('createTask/updateTask validate inputs and index.html includes CSP and audit export', () => {
+  const mem = new Map();
+  const storage = {
+    getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+    setItem: (k, v) => mem.set(k, v),
+  };
+  assert.throws(() => app.createTask({ title: '   ' }, storage), /required/);
+  assert.throws(() => app.createTask({ title: 'Test', priority: 'urgent' }, storage), /Invalid task priority/);
+  const created = app.createTask({ title: 'Valid task', priority: 'high' }, storage);
+  assert.throws(() => app.updateTask(created.id, { status: 'bogus' }, storage), /Invalid task status/);
+
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /<meta http-equiv="Content-Security-Policy"/i);
+  assert.match(html, /id="audit-export-btn"/);
+});

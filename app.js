@@ -118,10 +118,13 @@ function readJsonStorage(key, fallback, explicitStorage) {
 
 function writeJsonStorage(key, value, explicitStorage) {
   const storage = getSafeStorage(explicitStorage);
-  if (!storage) return;
+  if (!storage) return false;
   try {
     storage.setItem(key, JSON.stringify(value));
-  } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
 }
 
 // ============================================================================
@@ -221,7 +224,8 @@ function resetWidgetLayout(grid, explicitStorage) {
 // ============================================================================
 function loadAuditLog(storage) {
   const list = readJsonStorage(STORAGE_KEYS.auditLog, [], storage);
-  return Array.isArray(list) ? list : [];
+  if (!Array.isArray(list)) return [];
+  return list.filter((item) => item && typeof item === 'object' && !Array.isArray(item));
 }
 
 function appendAuditLog(entry, storage) {
@@ -245,22 +249,33 @@ function clearAuditLogStorage(storage) {
 
 function loadTasks(storage) {
   const list = readJsonStorage(STORAGE_KEYS.tasks, [], storage);
-  return Array.isArray(list) ? list : [];
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (item) => item && typeof item === 'object' && !Array.isArray(item) && typeof item.id === 'string' && typeof item.title === 'string'
+  );
 }
 
 function saveTasks(tasks, storage) {
   writeJsonStorage(STORAGE_KEYS.tasks, Array.isArray(tasks) ? tasks : [], storage);
 }
 
-function createTask({ title, repo = 'general', priority = 'medium' }, storage) {
+function createTask(input, storage) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new Error('Task input must be an object');
+  }
+  const { title, repo = 'general', priority = 'medium' } = input;
   const cleanTitle = String(title || '').trim();
   if (!cleanTitle) throw new Error('Task title is required');
-  const validPriority = ['low', 'medium', 'high'].includes(priority) ? priority : 'medium';
+  if (priority !== undefined && !['low', 'medium', 'high'].includes(priority)) {
+    throw new Error('Invalid task priority');
+  }
+  const validPriority = priority || 'medium';
+  const cleanRepo = String(repo || 'general').trim() || 'general';
   const now = new Date().toISOString();
   const task = {
     id: `task_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     title: cleanTitle,
-    repo: String(repo || 'general'),
+    repo: cleanRepo,
     priority: validPriority,
     status: 'todo',
     createdAt: now,
@@ -274,14 +289,27 @@ function createTask({ title, repo = 'general', priority = 'medium' }, storage) {
 }
 
 function updateTask(id, patch, storage) {
+  if (!id || typeof id !== 'string') return null;
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new Error('Task patch must be an object');
+  }
+  if (patch.status !== undefined && !['todo', 'in-progress', 'done'].includes(patch.status)) {
+    throw new Error('Invalid task status');
+  }
+  if (patch.priority !== undefined && !['low', 'medium', 'high'].includes(patch.priority)) {
+    throw new Error('Invalid task priority');
+  }
+  if (patch.title !== undefined && !String(patch.title).trim()) {
+    throw new Error('Task title cannot be empty');
+  }
   const tasks = loadTasks(storage);
   const idx = tasks.findIndex((t) => t.id === id);
   if (idx === -1) return null;
   const current = tasks[idx];
-  const nextStatus = ['todo', 'in-progress', 'done'].includes(patch.status) ? patch.status : current.status;
-  const nextPriority = ['low', 'medium', 'high'].includes(patch.priority) ? patch.priority : current.priority;
-  const nextTitle = patch.title !== undefined ? String(patch.title).trim() || current.title : current.title;
-  const nextRepo = patch.repo !== undefined ? String(patch.repo) : current.repo;
+  const nextStatus = patch.status !== undefined ? patch.status : current.status;
+  const nextPriority = patch.priority !== undefined ? patch.priority : current.priority;
+  const nextTitle = patch.title !== undefined ? String(patch.title).trim() : current.title;
+  const nextRepo = patch.repo !== undefined ? String(patch.repo).trim() || current.repo : current.repo;
   const updated = {
     ...current,
     title: nextTitle,
@@ -337,7 +365,13 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 10000, fetchImpl 
 
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetchImpl(url, { ...options, signal: controller.signal });
+    const fetchOpts = { ...options, signal: controller.signal };
+    delete fetchOpts.parseBody;
+    const res = await fetchImpl(url, fetchOpts);
+    if (typeof options.parseBody === 'function') {
+      return await options.parseBody(res);
+    }
+    return res;
   } catch (err) {
     if (err && err.name === 'AbortError' && (!externalSignal || !externalSignal.aborted)) {
       const timeoutErr = new Error(`Request timed out after ${timeoutMs}ms`);
@@ -353,11 +387,34 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 10000, fetchImpl 
   }
 }
 
+function safeIsoDate(input) {
+  if (input === null || input === undefined || input === '') return null;
+  const d = new Date(input);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    return d.toISOString();
+  } catch (_) {
+    return null;
+  }
+}
+
+function toFiniteInt(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : fallback;
+}
+
 function checkGithubRateLimit(res) {
   const remaining = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-ratelimit-remaining') : null;
   if (res.status === 429 || (!res.ok && (res.status === 403 || remaining === '0'))) {
     const resetHeader = res.headers && typeof res.headers.get === 'function' ? res.headers.get('x-ratelimit-reset') : null;
-    const resetAt = resetHeader ? new Date(Number(resetHeader) * 1000).toISOString() : 'later';
+    let resetAt = 'later';
+    if (resetHeader !== null && String(resetHeader).trim() !== '') {
+      const resetSec = Number(resetHeader);
+      if (Number.isFinite(resetSec) && resetSec > 0) {
+        const iso = safeIsoDate(resetSec * 1000);
+        if (iso) resetAt = iso;
+      }
+    }
     const err = new Error(`GitHub API rate limit exceeded (resets at ${resetAt})`);
     err.isRateLimit = true;
     throw err;
@@ -391,10 +448,10 @@ function normalizePortfolioRepos(rawRepos) {
       html_url: sanitizeHttpUrl(found.html_url) || `https://github.com/${GITHUB_USER}/${encodeURIComponent(found.name)}`,
       description: found.description || 'No description provided.',
       language: found.language || 'Unknown',
-      stargazers_count: Number(found.stargazers_count ?? 0),
-      forks_count: Number(found.forks_count ?? 0),
-      open_issues_count: Number(found.open_issues_count ?? 0),
-      updated_at: found.updated_at || null,
+      stargazers_count: toFiniteInt(found.stargazers_count),
+      forks_count: toFiniteInt(found.forks_count),
+      open_issues_count: toFiniteInt(found.open_issues_count),
+      updated_at: safeIsoDate(found.updated_at),
       missing: false,
     };
   });
@@ -411,7 +468,7 @@ function createGithubClient({
     events: { data: null, etag: null, fetchedAt: 0 },
   };
 
-  async function fetchCached(key, url, transform, { forceRefresh = false } = {}) {
+  async function fetchCached(key, url, transform, { forceRefresh = false, signal } = {}) {
     const entry = cache[key];
     const now = nowFn();
 
@@ -429,9 +486,28 @@ function createGithubClient({
       headers['If-None-Match'] = entry.etag;
     }
 
-    const res = await fetchWithTimeout(url, { headers }, timeoutMs, fetchImpl);
+    const parsed = await fetchWithTimeout(
+      url,
+      {
+        headers,
+        signal,
+        parseBody: async (res) => {
+          if (res.status === 304 && entry.data) {
+            return { notModified: true, res };
+          }
+          checkGithubRateLimit(res);
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const json = await res.json();
+          return { notModified: false, res, json };
+        },
+      },
+      timeoutMs,
+      fetchImpl
+    );
 
-    if (res.status === 304 && entry.data) {
+    if (parsed.notModified) {
       entry.fetchedAt = now;
       return {
         data: entry.data,
@@ -441,14 +517,8 @@ function createGithubClient({
       };
     }
 
-    checkGithubRateLimit(res);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    const json = await res.json();
-    const transformed = transform(json);
-    const nextEtag = res.headers && typeof res.headers.get === 'function' ? res.headers.get('etag') : null;
+    const transformed = transform(parsed.json);
+    const nextEtag = parsed.res.headers && typeof parsed.res.headers.get === 'function' ? parsed.res.headers.get('etag') : null;
 
     entry.data = transformed;
     entry.etag = nextEtag || entry.etag;
@@ -473,10 +543,21 @@ function createGithubClient({
         missing.map(async (item) => {
           try {
             const singleUrl = `https://api.github.com/repos/${GITHUB_USER}/${encodeURIComponent(item.name)}`;
-            const res = await fetchWithTimeout(singleUrl, { headers: { Accept: 'application/vnd.github+json' } }, timeoutMs, fetchImpl);
-            checkGithubRateLimit(res);
-            if (!res.ok) return item;
-            const json = await res.json();
+            const json = await fetchWithTimeout(
+              singleUrl,
+              {
+                headers: { Accept: 'application/vnd.github+json' },
+                signal: options.signal,
+                parseBody: async (res) => {
+                  checkGithubRateLimit(res);
+                  if (!res.ok) return null;
+                  return await res.json();
+                },
+              },
+              timeoutMs,
+              fetchImpl
+            );
+            if (!json) return item;
             return normalizePortfolioRepos([json]).find((r) => r.name.toLowerCase() === item.name.toLowerCase()) || item;
           } catch (err) {
             if (err && err.isRateLimit) throw err;
@@ -539,8 +620,28 @@ function validatePromptBenchLiteUrl(rawUrl) {
   if (!trimmed) return { valid: false, reason: 'Empty URL' };
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return { valid: false, reason: 'URL must use http:// or https://' };
+    if (parsed.protocol !== 'https:') {
+      return { valid: false, reason: 'URL must use https://' };
+    }
+    if (parsed.username || parsed.password) {
+      return { valid: false, reason: 'Embedded credentials are not allowed' };
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::1' ||
+      host === '[::1]' ||
+      /^127\./.test(host) ||
+      /^10\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^169\.254\./.test(host)
+    ) {
+      return { valid: false, reason: 'Private, loopback, and link-local hosts are not allowed' };
+    }
+    if (!host.endsWith('.onrender.com') || host.length <= '.onrender.com'.length || host.includes('..')) {
+      return { valid: false, reason: 'Host must be an approved *.onrender.com HTTPS endpoint' };
     }
     return { valid: true, url: parsed.toString() };
   } catch (_) {
@@ -548,7 +649,7 @@ function validatePromptBenchLiteUrl(rawUrl) {
   }
 }
 
-async function checkPromptBenchLiteHealth(rawUrl, { fetchImpl = typeof fetch !== 'undefined' ? fetch : null, timeoutMs = 8000 } = {}) {
+async function checkPromptBenchLiteHealth(rawUrl, { fetchImpl = typeof fetch !== 'undefined' ? fetch : null, timeoutMs = 8000, signal } = {}) {
   const trimmed = String(rawUrl || '').trim();
   if (!trimmed) {
     return {
@@ -577,15 +678,30 @@ async function checkPromptBenchLiteHealth(rawUrl, { fetchImpl = typeof fetch !==
 
   const start = Date.now();
   try {
-    const res = await fetchWithTimeout(validation.url, { method: 'GET', cache: 'no-store' }, timeoutMs, fetchImpl);
+    const status = await fetchWithTimeout(
+      validation.url,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        signal,
+        parseBody: async (res) => {
+          if (typeof res.text === 'function') {
+            await res.text().catch(() => '');
+          }
+          return res.status;
+        },
+      },
+      timeoutMs,
+      fetchImpl
+    );
     const latencyMs = Date.now() - start;
-    const isHealthy = res.status === 200;
+    const isHealthy = status === 200;
     return {
       service: 'PromptBench Lite',
       configured: true,
       healthy: isHealthy,
-      statusCode: res.status,
-      statusText: isHealthy ? 'HEALTHY (HTTP 200)' : `UNHEALTHY (HTTP ${res.status})`,
+      statusCode: status,
+      statusText: isHealthy ? 'HEALTHY (HTTP 200)' : `UNHEALTHY (HTTP ${status})`,
       latencyMs,
       checkedAt: new Date().toISOString(),
     };
@@ -1046,6 +1162,32 @@ if (typeof document !== 'undefined') {
     }
 
     // --- 8. GitHub Portfolio Overview & Events ---
+    let activePortfolioController = null;
+    let inFlightPortfolioPromise = null;
+
+    function fetchPortfolioDeduped(forceRefresh = false) {
+      if (!forceRefresh && inFlightPortfolioPromise) {
+        return inFlightPortfolioPromise;
+      }
+      if (activePortfolioController) {
+        activePortfolioController.abort();
+      }
+      const controller = new AbortController();
+      activePortfolioController = controller;
+      const promise = githubClient
+        .fetchPortfolio({ forceRefresh, signal: controller.signal })
+        .finally(() => {
+          if (inFlightPortfolioPromise === promise) {
+            inFlightPortfolioPromise = null;
+          }
+          if (activePortfolioController === controller) {
+            activePortfolioController = null;
+          }
+        });
+      inFlightPortfolioPromise = promise;
+      return promise;
+    }
+
     function renderPortfolio(result) {
       const grid = document.getElementById('portfolio-grid');
       const summary = document.getElementById('portfolio-summary');
@@ -1054,11 +1196,19 @@ if (typeof document !== 'undefined') {
 
       const repos = result.data || [];
       const loadedCount = repos.filter((r) => !r.missing).length;
-      const totalStars = repos.reduce((acc, r) => acc + (Number(r.stargazers_count) || 0), 0);
+      const totalStars = repos.reduce((acc, r) => acc + toFiniteInt(r.stargazers_count), 0);
 
       if (statusBadge) {
-        statusBadge.textContent = result.source === 'live' ? '[LIVE]' : `[CACHED: ${result.source}]`;
-        statusBadge.className = 'status-tag mono live';
+        if (loadedCount === 0) {
+          statusBadge.textContent = '[MISSING]';
+          statusBadge.className = 'status-tag mono warn';
+        } else if (result.source === 'live') {
+          statusBadge.textContent = '[LIVE]';
+          statusBadge.className = 'status-tag mono live';
+        } else {
+          statusBadge.textContent = `[CACHE: ${result.source}]`;
+          statusBadge.className = 'status-tag mono live';
+        }
       }
 
       if (summary) {
@@ -1085,15 +1235,17 @@ if (typeof document !== 'undefined') {
         statusBadge.className = 'status-tag mono warn';
       }
       try {
-        const result = await githubClient.fetchPortfolio({ forceRefresh });
+        const result = await fetchPortfolioDeduped(forceRefresh);
         renderPortfolio(result);
       } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        const grid = document.getElementById('portfolio-grid');
+        const hasDisplayedCards = grid && grid.querySelector('.repo-card');
         if (statusBadge) {
-          statusBadge.textContent = 'ERROR';
+          statusBadge.textContent = hasDisplayedCards ? 'CACHE (REFRESH FAILED)' : 'ERROR';
           statusBadge.className = 'status-tag mono error';
         }
-        const grid = document.getElementById('portfolio-grid');
-        if (grid) {
+        if (grid && !hasDisplayedCards) {
           const msg = document.createElement('div');
           msg.className = 'empty-state mono';
           msg.textContent = `Portfolio fetch failed: ${err.message}`;
@@ -1116,6 +1268,20 @@ if (typeof document !== 'undefined') {
     function initPortfolioWidget() {
       document.getElementById('portfolio-refresh-btn')?.addEventListener('click', () => refreshPortfolioGui(true));
       document.getElementById('timeline-refresh-btn')?.addEventListener('click', () => refreshEventsGui(true));
+      document.getElementById('audit-export-btn')?.addEventListener('click', () => {
+        const entries = loadAuditLog();
+        const blob = new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `aether-audit-log-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        appendAuditLog({ action: 'AUDIT_EXPORT', target: 'audit-log', detail: `Exported ${entries.length} audit entry(s)` });
+        renderActivityTimeline();
+      });
       document.getElementById('audit-clear-btn')?.addEventListener('click', () => {
         openConfirmModal({
           title: 'CLEAR AUDIT LOG',
@@ -1164,15 +1330,33 @@ if (typeof document !== 'undefined') {
       }
     }
 
+    let activeRenderController = null;
+    let inFlightRenderPromise = null;
+
     async function runPromptBenchLiteCheck(url) {
+      if (inFlightRenderPromise) {
+        if (activeRenderController) activeRenderController.abort();
+      }
+      const controller = new AbortController();
+      activeRenderController = controller;
       const badge = document.getElementById('render-status-badge');
       if (url && badge) {
         badge.textContent = 'CHECKING...';
         badge.className = 'status-tag mono warn';
       }
-      const result = await checkPromptBenchLiteHealth(url);
-      renderMonitorUi(result, url);
-      return result;
+      const promise = checkPromptBenchLiteHealth(url, { signal: controller.signal }).finally(() => {
+        if (inFlightRenderPromise === promise) inFlightRenderPromise = null;
+        if (activeRenderController === controller) activeRenderController = null;
+      });
+      inFlightRenderPromise = promise;
+      try {
+        const result = await promise;
+        renderMonitorUi(result, url);
+        return result;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return null;
+        throw err;
+      }
     }
 
     function initRenderMonitor() {
@@ -1487,10 +1671,14 @@ if (typeof document !== 'undefined') {
     }
 
     function collapseAllWidgets() {
-      document.querySelectorAll('.widget-card.expanded').forEach((card) => {
+      const expandedCards = document.querySelectorAll('.widget-card.expanded');
+      expandedCards.forEach((card) => {
         card.classList.remove('expanded');
       });
       saveWidgetState();
+      if (expandedCards.length > 0) {
+        appendAuditLog({ action: 'WIDGET_COLLAPSE_ALL', target: 'workspace', detail: `Collapsed ${expandedCards.length} widget(s)` });
+      }
     }
 
     function initWidgets() {
@@ -1506,8 +1694,13 @@ if (typeof document !== 'undefined') {
         if (expandBtn) {
           expandBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            card.classList.toggle('expanded');
+            const isExpanded = card.classList.toggle('expanded');
             saveWidgetState();
+            appendAuditLog({
+              action: 'WIDGET_EXPAND',
+              target: card.dataset.widget || card.id || 'widget',
+              detail: isExpanded ? 'Expanded widget' : 'Collapsed widget',
+            });
           });
         }
 
@@ -1592,15 +1785,19 @@ if (typeof document !== 'undefined') {
     async function runGithubPortfolioFetch(label) {
       appendTerminalLine(`Fetching GitHub portfolio (${PORTFOLIO_REPOS.join(', ')})...`);
       try {
-        const result = await githubClient.fetchPortfolio({ forceRefresh: false });
+        const result = await fetchPortfolioDeduped(false);
         renderPortfolio(result);
-        appendTerminalLine(`[LIVE] GitHub API (source: api.github.com/users/${GITHUB_USER}/repos, cache: ${result.source}, at: ${result.fetchedAt})`);
+        const sourceTag = result.source === 'live' ? 'LIVE' : 'CACHE';
+        appendTerminalLine(`[${sourceTag}] GitHub API (source: api.github.com/users/${GITHUB_USER}/repos, cache: ${result.source}, at: ${result.fetchedAt})`);
         result.data.forEach((repo) => {
-          const updated = repo.updated_at ? new Date(repo.updated_at).toISOString().split('T')[0] : 'unknown';
+          const iso = safeIsoDate(repo.updated_at);
+          const updated = iso ? iso.split('T')[0] : 'unknown';
           const lang = repo.language ? ` | ${repo.language}` : '';
-          appendTerminalLine(`[LIVE] ${repo.name}${lang} | ★ ${repo.stargazers_count ?? 0} | Updated: ${updated}`);
+          const repoTag = repo.missing ? 'MISSING' : sourceTag;
+          appendTerminalLine(`[${repoTag}] ${repo.name}${lang} | ★ ${toFiniteInt(repo.stargazers_count)} | Updated: ${updated}`);
         });
       } catch (err) {
+        if (err && err.name === 'AbortError') return;
         appendTerminalLine(`Failed to fetch ${label}: ${err.message}`, 'error');
       }
     }
@@ -1827,5 +2024,8 @@ if (typeof module !== 'undefined' && module.exports) {
     normalizePortfolioRepos,
     validatePromptBenchLiteUrl,
     checkPromptBenchLiteHealth,
+    writeJsonStorage,
+    safeIsoDate,
+    toFiniteInt,
   };
 }
